@@ -1,0 +1,922 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Window Hopper</title>
+<meta name="claude:search" content="Top-down 2D arcade shooter prototype with roguelite level-ups. Move a blue arrow with WASD, dash with space between gray windows, and aim with the mouse while it auto-fires glowing blue bullets. Red circle and triangle enemies spawn from the screen edges or drop in through red windows. Kills fill a golden XP bar and each level up offers three upgrades.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+  /* Layout: full-bleed canvas, HUD top-left, golden XP bar bottom-center, upgrade picker as a centered overlay. Single dark look by design. */
+  :root {
+    --bg: #000;
+    --ink: #e9ebef;
+    --dim: #8a8f99;
+    --win: #c9cdd3;
+    --win-edge: #8f949d;
+    --win-bar: #b2b7bf;
+    --rwin: #c4565c;
+    --rwin-edge: #7e2b30;
+    --rwin-bar: #a6414a;
+    --tele: #9aa0a9;
+    --flash: #fff;
+    --arrow: #2f7bff;
+    --arrow-slow: #5a6c93;
+    --accent: #6aa0ff;
+    --red: #ff3b44;
+    --red-edge: #8f1820;
+    --gold: #f5b82e;
+    --display: 'Space Grotesk', system-ui, sans-serif;
+    --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; }
+  body { background: var(--bg); color: var(--ink); overflow: hidden; }
+  #stage { position: relative; width: 100%; height: 100%; outline: none; cursor: crosshair; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; flex-wrap: wrap; gap: 4px 22px; align-items: baseline;
+    padding-top: 12px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    font: 12px var(--mono); color: var(--dim); pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .hud .name { font: 700 13px var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
+  .hud .lab { text-transform: uppercase; letter-spacing: .08em; font-size: 10px; margin-right: 6px; }
+  .hud .val { color: var(--ink); }
+  .hint {
+    position: absolute; bottom: 58px; left: 50%; transform: translateX(-50%);
+    max-width: calc(100% - 32px); text-align: center;
+    padding: 7px 12px; border: 1px solid #2a2d33; border-radius: 6px;
+    background: rgba(0,0,0,.65); font: 12px var(--mono); color: var(--dim);
+    pointer-events: none;
+  }
+  .hint.ready { color: var(--accent); border-color: var(--accent); }
+  .hint.over { color: var(--red); border-color: var(--red); }
+
+  .xp {
+    position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
+    width: min(640px, calc(100% - 32px)); padding-bottom: 12px;
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    pointer-events: none;
+  }
+  .xp-lab { font: 700 13px var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--gold); }
+  .xp-track { width: 100%; height: 9px; border-radius: 3px; background: #1a1405; border: 1px solid #4d3b0e; overflow: hidden; }
+  .xp-fill {
+    height: 100%; width: 0;
+    background: linear-gradient(90deg, #d99a12, #ffd45a);
+    box-shadow: 0 0 10px rgba(255, 200, 70, .6);
+    transition: width .15s ease-out;
+  }
+
+  .levelup {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+    background: rgba(0, 0, 0, .74); cursor: default;
+  }
+  .lv-title { font: 700 28px var(--display); color: var(--gold); letter-spacing: .06em; text-transform: uppercase; }
+  .lv-cards { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; }
+  .card {
+    width: 200px; min-width: 0; text-align: left; padding: 14px;
+    background: #0c0a04; border: 1px solid #5b4712; border-radius: 8px;
+    color: var(--ink); font: inherit; cursor: pointer;
+  }
+  .card:hover, .card:focus-visible { border-color: var(--gold); box-shadow: 0 0 18px rgba(245, 184, 46, .25); outline: none; }
+  .card .k { font: 11px var(--mono); color: var(--gold); }
+  .card .nm { font: 700 17px var(--display); margin: 6px 0 4px; }
+  .card .ds { font: 12px var(--mono); color: var(--dim); }
+  .card .ow { font: 11px var(--mono); color: var(--gold); margin-top: 8px; }
+  .lv-sub { font: 12px var(--mono); color: var(--dim); }
+</style>
+
+<div id="stage" tabindex="0">
+  <canvas id="c"></canvas>
+  <div class="hud">
+    <span class="name">Window Hopper</span>
+    <span><span class="lab">Time</span><span class="val" id="hTime">0:00</span></span>
+    <span><span class="lab">HP</span><span class="val" id="hHp">5</span></span>
+    <span><span class="lab">Kills</span><span class="val" id="hKills">0</span></span>
+    <span><span class="lab">Windows</span><span class="val" id="hWin">0</span></span>
+    <span><span class="lab">Stranded</span><span class="val" id="hStr">0.0s</span></span>
+  </div>
+  <div class="hint ready" id="hint">Click or press any key to start</div>
+  <div class="xp">
+    <div class="xp-lab" id="xpLab">Lvl 1</div>
+    <div class="xp-track"><div class="xp-fill" id="xpFill"></div></div>
+  </div>
+  <div class="levelup" id="lv" hidden>
+    <div class="lv-title">Level up</div>
+    <div class="lv-cards" id="lvCards"></div>
+    <div class="lv-sub">Click a card or press 1 / 2 / 3</div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ---- Tuning knobs (all the design numbers live here) ----
+  // Distances and speeds are in arrow-lengths (S) and arrow-lengths per second.
+  // "ramp" goes 0 -> 1 over rampSeconds, and everything that scales hits full intensity at 1.
+  const CFG = {
+    rampSeconds: 300,
+    // windows
+    startWindows: 12, startTarget: 13, endTarget: 7,          // window cap wobbles 6-8 at full ramp
+    teleStart: 1.8, teleEnd: 1.0,
+    liveStart: [5, 8], liveEnd: [2.2, 3.5],
+    blink: 1.3, blinkEnd: 0.9, blinkHz: 7,
+    spawnStart: [1.3, 2.3], spawnEnd: [0.5, 0.9],             // seconds between window spawns
+    overlapMax: 0.4, reachFrac: 0.8, minAlive: 2, blinkStagger: 0.7, blinkStaggerEnd: 0.35,
+    redStart: 0.2, redEnd: 0.7, redAfter: 4,                  // chance a new window is red
+    redEnemiesStart: 1, redEnemiesEnd: 4.5, redFade: 0.8,                   // enemies dropped per red window
+    // player
+    walk: 11, slowMult: 0.3,
+    dashLen: 7, dashTime: 0.052, dashCooldown: 0.55,          // same distance as before, 2.5x faster
+    pGhost: 0.6, tGhost: 1.0, ghostLife: 0.35,                // afterimage spacing (arrow-lengths) and fade time
+    hp: 5, invuln: 1.2,
+    fireEvery: 0.14, shotSpeed: 30,
+    // xp
+    firstLevelKills: 3, killsPerLevel: 2,                     // 3 kills first, then +2 each level
+    // enemies (shared)
+    enemyScale: 0.56,                                         // enemy radius vs arrow length
+    spawnCooldown: 1, spawnSlow: 0.4,
+    capStart: 5, capEnd: 20,
+    edgeStart: 3.5, edgeEnd: 1.1, edgeTele: 1.1,
+    speedGain: 0.35, shootGain: 0.4, hpGain: 0.6,             // extra intensity at full ramp
+    // red circle
+    circleHp: 5, circleSpeed: 3, circleRange: 12, circleShootEvery: [1.4, 2.1],
+    bulletSpeed: 7, strafeSpeed: 4,
+    circleFireMult: 1.2,                                      // base fire rate multiplier; they shoot constantly
+    closeSlow: 1, closeStrafeRate: 1, closeStrafeSpeed: 1.5,  // up close: slower shots, faster and more frequent strafing
+    // red triangle
+    triHp: 4, triSpeed: 4.5, triRange: 20, chargeTime: 0.75, dashSpeed: 26, dashTime: 0.45,
+    recover: 0.6, dashCdRange: [1.8, 2.6],
+    // square (laser)
+    squareAfter: 150, squareChance: 0.14, squareMax: 2,       // appears after 2:30, rare, at most 2 at once
+    sqHp: 8, sqSpeed: 2.2, sqKeep: 8,
+    aimTime: 1.5, aimLock: 0.4,                               // telegraph length; aim freezes for the last part
+    beamTime: 1, sqRecover: 0.8, sqCdRange: [2.2, 3.2]
+  };
+
+  const UPGRADES = [
+    { id: 'fire',  name: 'Rapid fire',      desc: '+20% fire rate',               apply() { U.fire *= 1.2; } },
+    { id: 'cd',    name: 'Quick dash',      desc: '-15% dash cooldown',           apply() { U.cd *= 0.85; } },
+    { id: 'speed', name: 'Window sprint',   desc: '+12% speed on windows',        apply() { U.speed *= 1.12; } },
+    { id: 'dash',  name: 'Long dash',       desc: '+15% dash distance',           apply() { U.dash *= 1.15; } },
+    { id: 'life',  name: 'Sturdy windows',  desc: '+25% gray-window lifetime',
+      apply() { U.life *= 1.25; for (const w of wins) if (w.phase !== 'blink') w.liveDur *= 1.25; } },
+    { id: 'hp',    name: 'Extra health',    desc: '+2 max HP and heal 2',
+      apply() { P.maxHp += 2; P.hp = Math.min(P.maxHp, P.hp + 2); } }
+  ];
+
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  const stage = document.getElementById('stage');
+  const hTime = document.getElementById('hTime'), hWin = document.getElementById('hWin'), hStr = document.getElementById('hStr');
+  const hHp = document.getElementById('hHp'), hKills = document.getElementById('hKills');
+  const hint = document.getElementById('hint');
+  const xpLab = document.getElementById('xpLab'), xpFill = document.getElementById('xpFill');
+  const lv = document.getElementById('lv'), lvCards = document.getElementById('lvCards');
+  const css = getComputedStyle(document.documentElement);
+  const col = n => css.getPropertyValue(n).trim();
+  const COL = {
+    bg: col('--bg'), win: col('--win'), edge: col('--win-edge'), bar: col('--win-bar'),
+    rwin: col('--rwin'), redge: col('--rwin-edge'), rbar: col('--rwin-bar'),
+    tele: col('--tele'), flash: col('--flash'), arrow: col('--arrow'), slow: col('--arrow-slow'),
+    red: col('--red'), redEdge: col('--red-edge')
+  };
+
+  let W = 0, H = 0, S = 0, DPR = 1;
+  let wins = [], P = null, ghosts = [], keys = {};
+  let enemies = [], pending = [], pshots = [], eshots = [], fx = [];
+  let t = 0, stranded = 0, kills = 0, mode = 'ready', spawnT = 1.5, edgeT = 1.5, lastBlink = -9, dashBuf = 0;
+  let lvl = 1, xp = 0, need = 3, picks = 0, options = [];
+  let shake = 0;
+  let U = { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, n: {} };
+  const M = { x: 0, y: 0 };
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const lerp = (a, b, k) => a + (b - a) * k;
+  const ramp = () => Math.min(1, t / CFG.rampSeconds);
+  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const TAU = Math.PI * 2;
+  const dashD = () => S * CFG.dashLen * U.dash;
+  const mix = (a, b, k) => {
+    if (k <= 0) return a;
+    if (k >= 1) return b;
+    const p = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16));
+    const x = p(a), y = p(b);
+    return 'rgb(' + x.map((v, i) => Math.round(v + (y[i] - v) * k)).join(',') + ')';
+  };
+
+  const mk = (x, y, w, h, phase, teleDur, liveDur, red) => ({ x, y, w, h, phase, age: 0, teleDur, liveDur, blinkDur: CFG.blink, red: !!red, fade: 0 });
+
+  // ---------- windows ----------
+  function rectGap(a, b) {
+    const dx = Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w));
+    const dy = Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h));
+    return Math.hypot(dx, dy);
+  }
+  function overlapFrac(a, b) {
+    const ox = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+    const oy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    return (ox * oy) / Math.min(a.w * a.h, b.w * b.h);
+  }
+  function randSize() {
+    const m = Math.min(W, H);
+    if (Math.random() < 0.3) { const s = rand(0.2, 0.34) * m; return [s, s]; }
+    return [rand(0.18, 0.42) * W, rand(0.18, 0.42) * H];
+  }
+  function place(ovLimit) {
+    const stable = wins.filter(w => w.phase === 'live' && w.liveDur - w.age > 1);
+    const pool = stable.length ? stable : wins.filter(w => w.phase === 'live');
+    for (let relax = 0; relax < 3; relax++) {
+      const lim = ovLimit + relax * 0.2, good = [];
+      for (let i = 0; i < 40; i++) {
+        const [w, h] = randSize();
+        const c = { x: rand(0, W - w), y: rand(0, H - h), w, h };
+        if (pool.length && !pool.some(q => rectGap(c, q) <= dashD() * CFG.reachFrac)) continue;
+        if (wins.some(q => overlapFrac(c, q) > lim)) continue;
+        good.push(c);
+      }
+      if (good.length) return good[(Math.random() * good.length) | 0];
+    }
+    return null;
+  }
+  function target() {
+    const k = ramp();
+    let n = lerp(CFG.startTarget, CFG.endTarget, k);
+    if (k >= 1) n += Math.sin(t * 0.07);
+    return Math.max(6, Math.round(n));
+  }
+  function enemyCap() { return Math.round(lerp(CFG.capStart, CFG.capEnd, ramp())); }
+  function enemyRoom() { return enemyCap() - enemies.length - pending.length; }
+  function pickType() {
+    const sq = enemies.filter(e => e.type === 'sq').length + pending.filter(p => p.type === 'sq').length;
+    if (t >= CFG.squareAfter && sq < CFG.squareMax && Math.random() < CFG.squareChance) return 'sq';
+    return Math.random() < 0.55 ? 'circle' : 'tri';
+  }
+
+  function spawnWindow() {
+    const k = ramp();
+    const counted = wins.filter(w => w.phase !== 'blink').length;
+    if (counted >= target() || wins.length >= target() + 2) return;
+    const c = place(CFG.overlapMax);
+    if (!c) return;
+    const red = t > CFG.redAfter && enemyRoom() >= 1 && Math.random() < lerp(CFG.redStart, CFG.redEnd, k);
+    let life = lerp(rand(CFG.liveStart[0], CFG.liveStart[1]), rand(CFG.liveEnd[0], CFG.liveEnd[1]), k);
+    life *= U.life;
+    const w = mk(c.x, c.y, c.w, c.h, 'tele', lerp(CFG.teleStart, CFG.teleEnd, k), life, red);
+    w.blinkDur = lerp(CFG.blink, CFG.blinkEnd, k);
+    wins.push(w);
+    if (red) {
+      // enemies are outlined inside the window while it telegraphs, and drop in when it goes live
+      let n = Math.round(lerp(CFG.redEnemiesStart, CFG.redEnemiesEnd, k) + rand(-0.5, 0.5));
+      n = Math.max(1, Math.min(n, enemyRoom()));
+      const r = S * CFG.enemyScale, barH = Math.max(8, S * 0.45);
+      for (let i = 0; i < n; i++) {
+        pending.push({
+          type: pickType(), t: 0, dur: w.teleDur,
+          x: rand(w.x + r * 1.5, Math.max(w.x + r * 1.5, w.x + w.w - r * 1.5)),
+          y: rand(w.y + barH + r * 1.3, Math.max(w.y + barH + r * 1.3, w.y + w.h - r * 1.5))
+        });
+      }
+    }
+  }
+  function canBlink(w) {
+    const others = wins.filter(o => o !== w && o.phase === 'live').length;
+    return others >= CFG.minAlive && t - lastBlink >= lerp(CFG.blinkStagger, CFG.blinkStaggerEnd, ramp());
+  }
+  function supported() {
+    return wins.some(w => (w.phase === 'live' || w.phase === 'blink') &&
+      P.x >= w.x && P.x <= w.x + w.w && P.y >= w.y && P.y <= w.y + w.h);
+  }
+
+  // ---------- afterimages ----------
+  // Drops a fixed-spacing echo along a movement segment, instead of a continuous smear.
+  function emitGhosts(o, x0, y0, x1, y1, spacing, make) {
+    const d = Math.hypot(x1 - x0, y1 - y0);
+    let s = spacing - o.gacc;
+    while (s <= d) { const f = d ? s / d : 0; make(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f); s += spacing; }
+    o.gacc = d - (s - spacing);
+  }
+
+  // ---------- xp and upgrades ----------
+  function addXp() {
+    xp++;
+    while (xp >= need) { xp -= need; lvl++; need += CFG.killsPerLevel; picks++; }
+    if (picks > 0 && mode === 'play') openLevelUp();
+  }
+  function openLevelUp() {
+    mode = 'levelup';
+    options = shuffle(UPGRADES.slice()).slice(0, 3);
+    lvCards.innerHTML = options.map((u, i) =>
+      '<button class="card" data-i="' + i + '"><div class="k">' + (i + 1) + '</div><div class="nm">' + u.name +
+      '</div><div class="ds">' + u.desc + '</div>' +
+      (U.n[u.id] ? '<div class="ow">Owned x' + U.n[u.id] + '</div>' : '') + '</button>').join('');
+    lv.hidden = false;
+    setHint();
+  }
+  function choose(i) {
+    const u = options[i];
+    if (!u) return;
+    u.apply();
+    U.n[u.id] = (U.n[u.id] || 0) + 1;
+    picks--;
+    if (picks > 0) openLevelUp();
+    else { lv.hidden = true; mode = 'play'; setHint(); stage.focus(); }
+  }
+
+  // ---------- enemies ----------
+  function makeEnemy(type, x, y) {
+    const base = type === 'circle' ? CFG.circleHp : type === 'tri' ? CFG.triHp : CFG.sqHp;
+    return {
+      type, x, y, r: S * CFG.enemyScale, hp: Math.round(base * (1 + CFG.hpGain * ramp())),
+      age: 0, hit: 0, ang: Math.atan2(P.y - y, P.x - x), gacc: 0,
+      strafeT: Math.random(), strafeDir: Math.random() < 0.5 ? -1 : 1, shootT: rand(0.8, 1.4),
+      state: 'chase', st: 0, dcd: rand(0.8, 1.6), dvx: 0, dvy: 0, rt: 0, rdx: 0, rdy: 0
+    };
+  }
+  function edgeSpawn() {
+    if (enemyRoom() < 1) return;
+    const r = S * CFG.enemyScale, m = r * 1.6;
+    let x = 0, y = 0;
+    for (let i = 0; i < 10; i++) {
+      const side = (Math.random() * 4) | 0;
+      if (side === 0) { x = rand(m, W - m); y = m; }
+      else if (side === 1) { x = W - m; y = rand(m, H - m); }
+      else if (side === 2) { x = rand(m, W - m); y = H - m; }
+      else { x = m; y = rand(m, H - m); }
+      if (Math.hypot(x - P.x, y - P.y) > S * 10) break;
+    }
+    pending.push({ type: pickType(), t: 0, dur: CFG.edgeTele, x, y });
+  }
+  function explode(x, y, n, speed) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU, sp = rand(0.25, 1) * speed * S;
+      const l = rand(0.35, 0.8);
+      fx.push({ k: 'dot', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, l, l0: l, s: rand(0.08, 0.2) * S, drag: 2.5 });
+    }
+  }
+  function killEnemy(e) {
+    explode(e.x, e.y, 24, 14);
+    fx.push({ k: 'flash', x: e.x, y: e.y, l: 0.2, l0: 0.2 });
+    kills++;
+    addXp();
+  }
+  function hurt() {
+    if (P.inv > 0 || mode !== 'play') return;
+    P.hp--; P.inv = CFG.invuln; shake = 0.3;
+    if (P.hp <= 0) { mode = 'over'; setHint(); }
+  }
+  function enemyShoot(e, ux, uy) {
+    eshots.push({ x: e.x + ux * e.r, y: e.y + uy * e.r, vx: ux * CFG.bulletSpeed * S, vy: uy * CFG.bulletSpeed * S });
+  }
+
+  // Square: creeps in, telegraphs a map-wide beam, fires it for a second, recoils, recovers.
+  function updateSquare(e, dt, ux, uy, d, ready, spd, k) {
+    const half = e.r * 0.85, sw = half * 2, L = Math.hypot(W, H);
+    const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+    if (e.rt > 0) { e.x += e.rdx * dt; e.y += e.rdy * dt; e.rt -= dt; }
+    if (e.state === 'chase') {
+      e.ang += wrap(Math.atan2(uy, ux) - e.ang) * Math.min(1, dt * 6);
+      if (d > CFG.sqKeep * S) { e.x += ux * CFG.sqSpeed * S * spd * dt; e.y += uy * CFG.sqSpeed * S * spd * dt; }
+      e.dcd -= dt;
+      if (ready && e.dcd <= 0) { e.state = 'aim'; e.st = 0; }
+    } else if (e.state === 'aim') {
+      e.st += dt;
+      if (e.st < CFG.aimTime - CFG.aimLock) e.ang += wrap(Math.atan2(uy, ux) - e.ang) * Math.min(1, dt * 6);
+      const dx = Math.cos(e.ang), dy = Math.sin(e.ang), p = e.st / CFG.aimTime;
+      const ox = e.x + dx * half, oy = e.y + dy * half;
+      const n = 1 + Math.floor(p * 3);
+      for (let i = 0; i < n; i++) {                              // glowing particles flow into the firing face
+        const a = rand(S * 1.5, S * 5), side = rand(-1, 1) * sw * 0.8, l = 0.3;
+        const sx = ox + dx * a - dy * side, sy = oy + dy * a + dx * side;
+        fx.push({ k: 'dot', x: sx, y: sy, vx: (ox - sx) / l, vy: (oy - sy) / l, l, l0: l, s: S * rand(0.07, 0.15), drag: 0 });
+      }
+      if (e.st >= CFG.aimTime) {
+        e.state = 'fire'; e.st = 0;
+        e.rt = 0.12; e.rdx = -dx * (0.5 * sw) / 0.12; e.rdy = -dy * (0.5 * sw) / 0.12;   // recoil half a square-length
+      }
+    } else if (e.state === 'fire') {
+      e.st += dt;
+      const dx = Math.cos(e.ang), dy = Math.sin(e.ang);
+      const rx = P.x - (e.x + dx * half), ry = P.y - (e.y + dy * half);
+      const along = rx * dx + ry * dy, perp = -rx * dy + ry * dx;
+      if (along > -half && along < L && Math.abs(perp) < half + S * 0.3 && P.inv <= 0 && mode === 'play') {
+        hurt();                                                  // a hit destroys the beam
+        explode(P.x, P.y, 10, 8);
+        e.state = 'recover'; e.st = 0;
+      } else if (e.st >= CFG.beamTime) { e.state = 'recover'; e.st = 0; }
+    } else {
+      e.st += dt;
+      if (e.st >= CFG.sqRecover) { e.state = 'chase'; e.dcd = rand(CFG.sqCdRange[0], CFG.sqCdRange[1]) * (1 - 0.3 * k); }
+    }
+  }
+
+  function updateEnemy(e, dt) {
+    const k = ramp();
+    e.age += dt;
+    e.hit = Math.max(0, e.hit - dt);
+    const ready = e.age >= CFG.spawnCooldown;
+    const spd = (ready ? 1 : CFG.spawnSlow) * (1 + CFG.speedGain * k);
+    const dx = P.x - e.x, dy = P.y - e.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+
+    if (e.type === 'circle') {
+      e.ang = Math.atan2(uy, ux);
+      const q = 1 - Math.min(1, d / (CFG.circleRange * S));          // 0 far away, 1 point blank
+      e.strafeT += dt * (1 + CFG.closeStrafeRate * q);
+      if (e.strafeT >= 1) { e.strafeT -= 1; e.strafeDir = Math.random() < 0.5 ? -1 : 1; }
+      const env = Math.sin(Math.PI * e.strafeT);                 // a sidestep every second
+      const ss = CFG.strafeSpeed * (1 + CFG.closeStrafeSpeed * q) * S;
+      let vx = -uy * e.strafeDir * ss * env;
+      let vy = ux * e.strafeDir * ss * env;
+      if (d > CFG.circleRange * S * 0.8) { vx += ux * CFG.circleSpeed * S; vy += uy * CFG.circleSpeed * S; }
+      e.x += vx * spd * dt; e.y += vy * spd * dt;
+      if (ready) {
+        e.shootT -= dt;
+        if (e.shootT <= 0) {
+          enemyShoot(e, ux, uy);
+          e.shootT = rand(CFG.circleShootEvery[0], CFG.circleShootEvery[1]) / CFG.circleFireMult * (1 - CFG.shootGain * k) * (1 + CFG.closeSlow * q);
+        }
+      }
+    } else if (e.type === 'tri') {
+      if (e.state === 'chase') {
+        e.ang = Math.atan2(uy, ux);
+        e.x += ux * CFG.triSpeed * S * spd * dt; e.y += uy * CFG.triSpeed * S * spd * dt;
+        e.dcd -= dt;
+        if (ready && e.dcd <= 0 && d <= CFG.triRange * S) { e.state = 'charge'; e.st = 0; }
+      } else if (e.state === 'charge') {
+        e.st += dt;
+        e.ang = Math.atan2(uy, ux);
+        for (let i = 0; i < 2; i++) {                            // red particles stream in toward the triangle
+          const a = Math.random() * TAU, R = S * rand(2.4, 3.6), l = 0.3;
+          fx.push({ k: 'dot', x: e.x + Math.cos(a) * R, y: e.y + Math.sin(a) * R, vx: -Math.cos(a) * R / l, vy: -Math.sin(a) * R / l, l, l0: l, s: S * rand(0.07, 0.14), drag: 0 });
+        }
+        if (e.st >= CFG.chargeTime) {
+          e.state = 'dash'; e.st = 0; e.gacc = S * CFG.tGhost;
+          e.dvx = ux * CFG.dashSpeed * S; e.dvy = uy * CFG.dashSpeed * S;
+          e.ang = Math.atan2(uy, ux);
+        }
+      } else if (e.state === 'dash') {
+        e.st += dt;
+        const ox = e.x, oy = e.y;
+        e.x += e.dvx * dt; e.y += e.dvy * dt;
+        emitGhosts(e, ox, oy, e.x, e.y, S * CFG.tGhost, (x, y) => ghosts.push({ k: 't', x, y, a: e.ang, l: CFG.ghostLife, l0: CFG.ghostLife }));
+        if (e.st >= CFG.dashTime) { e.state = 'recover'; e.st = 0; }
+      } else {
+        e.st += dt;
+        if (e.st >= CFG.recover) {
+          e.state = 'chase';
+          e.dcd = rand(CFG.dashCdRange[0], CFG.dashCdRange[1]) * (1 - CFG.shootGain * k);
+        }
+      }
+    } else {
+      updateSquare(e, dt, ux, uy, d, ready, spd, k);
+    }
+    e.x = Math.max(e.r, Math.min(W - e.r, e.x));
+    e.y = Math.max(e.r, Math.min(H - e.r, e.y));
+    if (ready && d < e.r + S * 0.4) hurt();                       // touching hurts
+  }
+
+  // ---------- main update ----------
+  function reset() {
+    wins = []; ghosts = []; enemies = []; pending = []; pshots = []; eshots = []; fx = [];
+    t = 0; stranded = 0; kills = 0; spawnT = 1.5; edgeT = 1.5; lastBlink = -9; dashBuf = 0;
+    lvl = 1; xp = 0; need = CFG.firstLevelKills; picks = 0; options = []; shake = 0;
+    U = { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, n: {} };
+    lv.hidden = true;
+    const cw = W / 3, ch = H / 3;
+    wins.push(mk(W / 2 - cw / 2, H / 2 - ch / 2, cw, ch, 'live', 0, 9));
+    const lives = shuffle(Array.from({ length: CFG.startWindows - 1 }, (_, i) => 4 + i * 0.7 + rand(0, 0.5)));
+    for (let i = 0; i < CFG.startWindows - 1; i++) {
+      const c = place(0.7);
+      if (!c) break;
+      wins.push(mk(c.x, c.y, c.w, c.h, 'live', 0, lives[i]));
+    }
+    P = { x: W / 2, y: H / 2, ang: -Math.PI / 2, fx: 0, fy: -1, dx: 0, dy: -1, cd: 0, cdMax: CFG.dashCooldown, dashT: 0, gacc: 0, on: true, hp: CFG.hp, maxHp: CFG.hp, inv: 0, fire: 0 };
+    M.x = W / 2; M.y = 0;
+  }
+
+  function updateFx(dt) {
+    shake = Math.max(0, shake - dt);
+    for (const p of fx) {
+      p.l -= dt;
+      if (p.k === 'dot') {
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        const f = Math.max(0, 1 - p.drag * dt); p.vx *= f; p.vy *= f;
+      }
+    }
+    fx = fx.filter(p => p.l > 0);
+    for (const g of ghosts) g.l -= dt;
+    ghosts = ghosts.filter(g => g.l > 0);
+  }
+
+  function update(dt) {
+    t += dt;
+    const k = ramp();
+    spawnT -= dt;
+    if (spawnT <= 0) {
+      spawnWindow();
+      spawnT = rand(lerp(CFG.spawnStart[0], CFG.spawnEnd[0], k), lerp(CFG.spawnStart[1], CFG.spawnEnd[1], k));
+    }
+
+    for (const w of wins) {
+      w.age += dt;
+      if (w.fade > 0) w.fade = Math.max(0, w.fade - dt);
+      if (w.phase === 'tele' && w.age >= w.teleDur) {
+        w.phase = 'live'; w.age = 0;
+        if (w.red) { w.red = false; w.fade = CFG.redFade; }      // enemies drop in, then the window turns normal
+      }
+      else if (w.phase === 'live' && w.age >= w.liveDur && canBlink(w)) { w.phase = 'blink'; w.age = 0; lastBlink = t; }
+      else if (w.phase === 'blink' && w.age >= w.blinkDur) { w.phase = 'dead'; }
+    }
+    wins = wins.filter(w => w.phase !== 'dead');
+
+    // player movement
+    const ix = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+    const iy = (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0);
+    const il = Math.hypot(ix, iy);
+    let ux = 0, uy = 0;
+    if (il) { ux = ix / il; uy = iy / il; P.fx = ux; P.fy = uy; }
+
+    P.cd = Math.max(0, P.cd - dt);
+    P.inv = Math.max(0, P.inv - dt);
+    dashBuf = Math.max(0, dashBuf - dt);
+    if (dashBuf > 0 && P.cd <= 0 && P.dashT <= 0) {
+      P.dashT = CFG.dashTime; P.cdMax = CFG.dashCooldown * U.cd; P.cd = P.cdMax; dashBuf = 0;
+      P.dx = il ? ux : P.fx; P.dy = il ? uy : P.fy;
+      P.gacc = S * CFG.pGhost;                                   // first echo drops at the start point
+    }
+    P.on = supported();
+    if (P.dashT > 0) {
+      const step = Math.min(dt, P.dashT), ox = P.x, oy = P.y;
+      P.x += P.dx * (dashD() / CFG.dashTime) * step;
+      P.y += P.dy * (dashD() / CFG.dashTime) * step;
+      emitGhosts(P, ox, oy, P.x, P.y, S * CFG.pGhost, (x, y) => ghosts.push({ k: 'p', x, y, a: P.ang, l: CFG.ghostLife, l0: CFG.ghostLife }));
+      P.dashT -= dt;
+    } else {
+      const sp = S * CFG.walk * (P.on ? U.speed : CFG.slowMult);
+      P.x += ux * sp * dt; P.y += uy * sp * dt;
+      if (!P.on) stranded += dt;
+    }
+    P.x = Math.max(S / 2, Math.min(W - S / 2, P.x));
+    P.y = Math.max(S / 2, Math.min(H - S / 2, P.y));
+
+    // aim + auto-fire at the mouse
+    const ax = M.x - P.x, ay = M.y - P.y;
+    if (Math.hypot(ax, ay) > 1) P.ang = Math.atan2(ay, ax);
+    P.fire -= dt;
+    if (P.fire <= 0) {
+      P.fire = CFG.fireEvery / U.fire;
+      const cx = Math.cos(P.ang), cy = Math.sin(P.ang);
+      pshots.push({ x: P.x + cx * S * 0.6, y: P.y + cy * S * 0.6, vx: cx * CFG.shotSpeed * S, vy: cy * CFG.shotSpeed * S, a: P.ang });
+    }
+
+    // enemy spawning
+    edgeT -= dt;
+    if (edgeT <= 0) { edgeSpawn(); edgeT = lerp(CFG.edgeStart, CFG.edgeEnd, k) * rand(0.8, 1.2); }
+    for (const p of pending) p.t += dt;
+    for (const p of pending) if (p.t >= p.dur) enemies.push(makeEnemy(p.type, p.x, p.y));
+    pending = pending.filter(p => p.t < p.dur);
+
+    for (const e of enemies) updateEnemy(e, dt);
+    for (let i = 0; i < enemies.length; i++) for (let j = i + 1; j < enemies.length; j++) {
+      const a = enemies[i], b = enemies[j];
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = (a.r + b.r) * 0.95;
+      if (d < min) { const push = (min - d) / 2 / d; a.x -= dx * push; a.y -= dy * push; b.x += dx * push; b.y += dy * push; }
+    }
+
+    // player shots
+    for (const b of pshots) { b.x += b.vx * dt; b.y += b.vy * dt; }
+    const pad = S * 3;
+    pshots = pshots.filter(b => b.x > -pad && b.x < W + pad && b.y > -pad && b.y < H + pad);
+    for (const b of pshots) {
+      for (const e of enemies) {
+        if (e.hp > 0 && Math.hypot(b.x - e.x, b.y - e.y) < e.r + S * 0.2) {
+          e.hp--; e.hit = 0.07; b.dead = true;
+          explode(b.x, b.y, 3, 5);
+          if (e.hp <= 0) killEnemy(e);
+          break;
+        }
+      }
+    }
+    pshots = pshots.filter(b => !b.dead);
+    enemies = enemies.filter(e => e.hp > 0);
+
+    // enemy shots
+    for (const b of eshots) {
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      if (Math.hypot(b.x - P.x, b.y - P.y) < S * 0.28 + S * 0.35) { b.dead = true; hurt(); }
+    }
+    eshots = eshots.filter(b => !b.dead && b.x > -pad && b.x < W + pad && b.y > -pad && b.y < H + pad);
+
+    updateFx(dt);
+  }
+
+  // ---------- drawing ----------
+  function drawWindow(w) {
+    if (w.phase === 'tele') {
+      const p = w.age / w.teleDur;
+      ctx.save();
+      ctx.globalAlpha = 0.4 + 0.6 * p;
+      ctx.strokeStyle = w.red ? COL.red : COL.tele; ctx.lineWidth = 2;
+      ctx.setLineDash([10, 8]); ctx.lineDashOffset = -t * 24;
+      ctx.strokeRect(w.x + 1, w.y + 1, w.w - 2, w.h - 2);
+      ctx.restore();
+      return;
+    }
+    const flash = w.phase === 'blink' && Math.floor(w.age * CFG.blinkHz * 2) % 2 === 0;
+    const pop = w.phase === 'live' ? Math.min(1, w.age / 0.12) : 1;
+    const barH = Math.max(8, S * 0.45);
+    ctx.save();
+    ctx.globalAlpha = pop;
+    const rk = w.red ? 1 : w.fade / CFG.redFade;                 // red while spawning, then fades to normal
+    ctx.fillStyle = flash ? COL.flash : mix(COL.win, COL.rwin, rk);
+    ctx.fillRect(w.x, w.y, w.w, w.h);
+    ctx.fillStyle = flash ? COL.flash : mix(COL.bar, COL.rbar, rk);
+    ctx.fillRect(w.x, w.y, w.w, barH);
+    ctx.fillStyle = mix(COL.edge, COL.redge, rk);
+    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(w.x + 9 + i * 9, w.y + barH / 2, 2, 0, TAU); ctx.fill(); }
+    ctx.strokeStyle = mix(COL.edge, COL.redge, rk); ctx.lineWidth = 1;
+    ctx.strokeRect(w.x + 0.5, w.y + 0.5, w.w - 1, w.h - 1);
+    ctx.restore();
+  }
+
+  function drawArrow(x, y, a, s, fill, alpha, glow) {
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(a); ctx.globalAlpha = alpha;
+    if (glow) { ctx.shadowColor = '#8fc2ff'; ctx.shadowBlur = s * 1.6; }
+    ctx.beginPath();
+    ctx.moveTo(s * 0.6, 0); ctx.lineTo(-s * 0.5, -s * 0.42); ctx.lineTo(-s * 0.2, 0); ctx.lineTo(-s * 0.5, s * 0.42);
+    ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill();
+    ctx.restore();
+  }
+
+  function enemyPath(type, r) {
+    ctx.beginPath();
+    if (type === 'circle') ctx.arc(0, 0, r, 0, TAU);
+    else if (type === 'sq') ctx.rect(-r * 0.85, -r * 0.85, r * 1.7, r * 1.7);
+    else { ctx.moveTo(r * 1.1, 0); ctx.lineTo(-r * 0.65, -r * 0.95); ctx.lineTo(-r * 0.65, r * 0.95); ctx.closePath(); }
+  }
+
+  function drawGhost(g) {
+    const k = g.l / g.l0;
+    if (g.k === 'p') { drawArrow(g.x, g.y, g.a, S * (0.85 + 0.15 * k), COL.arrow, 0.55 * k); return; }
+    ctx.save();
+    ctx.translate(g.x, g.y); ctx.rotate(g.a);
+    ctx.globalAlpha = 0.5 * k;
+    enemyPath('tri', S * CFG.enemyScale * (0.85 + 0.15 * k));
+    ctx.fillStyle = COL.red; ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPending(p) {
+    const k = p.t / p.dur;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    if (p.type !== 'circle') ctx.rotate(Math.atan2(P.y - p.y, P.x - p.x));
+    ctx.globalAlpha = 0.4 + 0.6 * k;
+    ctx.strokeStyle = COL.red; ctx.lineWidth = 2;
+    ctx.setLineDash([6, 5]); ctx.lineDashOffset = -t * 20;
+    enemyPath(p.type, S * CFG.enemyScale);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawEnemy(e) {
+    const drop = Math.max(0, 1 - e.age / 0.2);
+    const sc = 1 + 0.6 * drop;
+    const al = Math.min(1, 0.55 + 0.45 * Math.min(1, e.age / CFG.spawnCooldown));
+    const charged = e.type === 'tri' && (e.state === 'charge' || e.state === 'dash');
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    if (e.type !== 'circle') ctx.rotate(e.ang);
+    ctx.scale(sc, sc);
+    ctx.globalAlpha = al * (1 - 0.5 * drop);
+    if (e.type === 'sq' && e.state === 'aim') drawAimRect(e);
+    enemyPath(e.type, e.r);
+    if (charged) {
+      ctx.shadowColor = COL.red; ctx.shadowBlur = S * 1.2;
+      ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = COL.red; ctx.stroke();
+    } else {
+      ctx.fillStyle = e.hit > 0 ? '#fff' : COL.red; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = COL.redEdge; ctx.stroke();
+    }
+    if (e.type === 'sq' && (e.state === 'aim' || e.state === 'fire')) drawFrontGlow(e);
+    ctx.restore();
+  }
+
+  // Square helpers. Aim rect and front glow draw in the square's rotated frame; the beam sets up its own.
+  function drawAimRect(e) {
+    const half = e.r * 0.85, p = e.st / CFG.aimTime, L = Math.hypot(W, H);
+    ctx.save();
+    ctx.globalAlpha *= 0.4 + 0.6 * p;
+    ctx.strokeStyle = COL.red; ctx.lineWidth = 2;
+    ctx.setLineDash([12, 9]); ctx.lineDashOffset = -t * 40;
+    ctx.strokeRect(half, -half, L, half * 2);
+    ctx.restore();
+  }
+  function drawFrontGlow(e) {
+    const half = e.r * 0.85, p = e.state === 'aim' ? e.st / CFG.aimTime : 1;
+    ctx.save();
+    ctx.shadowColor = COL.red; ctx.shadowBlur = S * (0.6 + 1.4 * p);
+    ctx.strokeStyle = '#ff5a62'; ctx.lineWidth = 2 + 4 * p;
+    ctx.beginPath(); ctx.moveTo(half, -half); ctx.lineTo(half, half); ctx.stroke(); ctx.stroke();
+    ctx.restore();
+  }
+  function drawBeam(e) {
+    const half = e.r * 0.85, sw = half * 2, L = Math.hypot(W, H);
+    const k = e.st / CFG.beamTime, fade = k > 0.85 ? (1 - k) / 0.15 : 1;
+    ctx.save();
+    ctx.translate(e.x, e.y); ctx.rotate(e.ang);
+    ctx.globalAlpha = Math.max(0, fade) * (0.88 + 0.12 * Math.sin(e.st * 70));
+    ctx.shadowColor = COL.red; ctx.shadowBlur = S * 1.6;
+    ctx.fillStyle = 'rgba(255,59,68,0.85)';
+    ctx.fillRect(half, -sw / 2, L, sw);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(255,225,225,0.92)';
+    ctx.fillRect(half, -sw * 0.2, L, sw * 0.4);
+    ctx.restore();
+  }
+
+  function drawEnemyShot(b) {
+    ctx.save();
+    ctx.shadowColor = COL.red; ctx.shadowBlur = S * 0.9;
+    ctx.beginPath(); ctx.arc(b.x, b.y, S * 0.28, 0, TAU);
+    ctx.fillStyle = '#fff'; ctx.fill();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = COL.red; ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPlayerShot(b) {
+    const L = S * 0.6, T = S * 2, Wd = S * 0.22;
+    ctx.save();
+    ctx.translate(b.x, b.y); ctx.rotate(b.a);
+    const g = ctx.createLinearGradient(-T, 0, 0, 0);
+    g.addColorStop(0, 'rgba(47,123,255,0)');
+    g.addColorStop(1, 'rgba(90,165,255,0.4)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(-T, 0); ctx.lineTo(-L * 0.2, -Wd * 0.5); ctx.lineTo(-L * 0.2, Wd * 0.5); ctx.closePath(); ctx.fill();
+    ctx.shadowColor = 'rgba(70,150,255,0.95)'; ctx.shadowBlur = S * 0.7;
+    const g2 = ctx.createRadialGradient(0, 0, 0, 0, 0, L * 0.5);
+    g2.addColorStop(0, 'rgba(225,242,255,0.92)');
+    g2.addColorStop(1, 'rgba(47,123,255,0.7)');
+    ctx.fillStyle = g2;
+    ctx.beginPath(); ctx.ellipse(0, 0, L * 0.5, Wd * 0.5, 0, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFx() {
+    for (const p of fx) {
+      const k = p.l / p.l0;
+      if (p.k === 'dot') {
+        ctx.globalAlpha = k;
+        ctx.fillStyle = COL.red;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.s * (0.4 + 0.6 * k), 0, TAU); ctx.fill();
+      } else {
+        const R = S * 3.2 * (1.2 - 0.5 * k);
+        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, R);
+        g.addColorStop(0, 'rgba(255,90,90,' + (0.75 * k) + ')');
+        g.addColorStop(1, 'rgba(255,40,50,0)');
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function draw() {
+    ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, W, H);
+    const amp = shake > 0 ? S * 0.5 * (shake / 0.3) : 0;         // screen shake after taking damage
+    ctx.save();
+    ctx.translate((Math.random() - 0.5) * 2 * amp, (Math.random() - 0.5) * 2 * amp);
+    for (const w of wins) if (w.phase !== 'tele') drawWindow(w);
+    for (const w of wins) if (w.phase === 'tele') drawWindow(w);
+    if (!P) { ctx.restore(); return; }
+    for (const p of pending) drawPending(p);
+    for (const g of ghosts) drawGhost(g);
+    for (const e of enemies) if (e.type === 'sq' && e.state === 'fire') drawBeam(e);
+    for (const e of enemies) drawEnemy(e);
+    for (const b of eshots) drawEnemyShot(b);
+    for (const b of pshots) drawPlayerShot(b);
+    if (mode !== 'over') {
+      const flick = P.inv > 0 && Math.floor(P.inv * 14) % 2 === 0;
+      if (flick) {                                               // hit flicker: white-hot with a blue glow
+        drawArrow(P.x, P.y, P.ang, S, '#ffffff', 1, true);
+        drawArrow(P.x, P.y, P.ang, S, '#ffffff', 1, true);
+      } else drawArrow(P.x, P.y, P.ang, S, P.on || P.dashT > 0 ? COL.arrow : COL.slow, 1);
+      if (P.cd > 0) {
+        ctx.save();
+        ctx.strokeStyle = COL.arrow; ctx.globalAlpha = 0.55; ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(P.x, P.y, S * 0.95, -Math.PI / 2, -Math.PI / 2 + (1 - P.cd / P.cdMax) * TAU);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    drawFx();
+    ctx.restore();
+    ctx.restore();
+  }
+
+  let lastHud = '';
+  function fmt(s) { s = Math.floor(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function hud() {
+    const a = fmt(t), b = wins.length + ' / ' + target(), c = stranded.toFixed(1) + 's';
+    const hp = P ? P.hp + '/' + P.maxHp : '';
+    const key = [a, b, c, hp, kills, lvl, xp, need].join('|');
+    if (key === lastHud) return;
+    lastHud = key;
+    hTime.textContent = a; hWin.textContent = b; hStr.textContent = c;
+    hHp.textContent = hp; hKills.textContent = kills;
+    xpLab.textContent = 'Lvl ' + lvl;
+    xpFill.style.width = (xp / need * 100) + '%';
+  }
+
+  function setHint() {
+    hint.hidden = mode === 'levelup';
+    if (mode === 'ready') { hint.className = 'hint ready'; hint.textContent = 'Click or press any key to start'; }
+    else if (mode === 'over') { hint.className = 'hint over'; hint.textContent = 'Down at Lvl ' + lvl + ' · survived ' + fmt(t) + ' · ' + kills + ' kills · press R to restart'; }
+    else { hint.className = 'hint'; hint.textContent = 'WASD move · Space dash · Mouse aims, auto-fire · R restart'; }
+  }
+
+  function resize() {
+    const r = stage.getBoundingClientRect();
+    const nW = Math.max(1, r.width), nH = Math.max(1, r.height);
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.round(nW * DPR); cv.height = Math.round(nH * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    if (W && H) {
+      const sx = nW / W, sy = nH / H;
+      for (const w of wins) { w.x *= sx; w.y *= sy; w.w *= sx; w.h *= sy; }
+      for (const l of [enemies, pending, pshots, eshots]) for (const o of l) { o.x *= sx; o.y *= sy; }
+      if (P) { P.x *= sx; P.y *= sy; }
+      M.x *= sx; M.y *= sy;
+      ghosts = []; fx = [];
+    }
+    W = nW; H = nH;
+    S = Math.min(W, H) / 30;
+    for (const e of enemies) e.r = S * CFG.enemyScale;
+    draw();
+  }
+
+  function begin() { mode = 'play'; setHint(); }
+
+  const PICK = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 };
+  const GAME_KEYS = ['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+  addEventListener('keydown', e => {
+    if (GAME_KEYS.includes(e.code)) e.preventDefault();
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.code === 'KeyR') { reset(); mode = 'play'; setHint(); return; }
+    if (mode === 'levelup') {
+      if (e.code in PICK) choose(PICK[e.code]);
+      else keys[e.code] = true;
+      return;
+    }
+    const wasReady = mode === 'ready';
+    if (wasReady && e.code !== 'Tab') begin();
+    keys[e.code] = true;
+    if (wasReady) return;
+    if (e.code === 'Space' && !e.repeat && mode === 'play') dashBuf = 0.15;
+  });
+  addEventListener('keyup', e => { keys[e.code] = false; });
+  addEventListener('blur', () => { keys = {}; });
+  stage.addEventListener('pointermove', e => {
+    const r = stage.getBoundingClientRect();
+    M.x = e.clientX - r.left; M.y = e.clientY - r.top;
+  });
+  stage.addEventListener('pointerdown', e => {
+    stage.focus();
+    if (mode === 'play' || mode === 'ready') {
+      const r = stage.getBoundingClientRect();
+      M.x = e.clientX - r.left; M.y = e.clientY - r.top;
+    }
+    if (mode === 'ready') begin();
+  });
+  lvCards.addEventListener('click', e => {
+    const b = e.target.closest ? e.target.closest('.card') : null;
+    if (b) choose(+b.dataset.i);
+  });
+  addEventListener('resize', resize);
+
+  resize();
+  reset();
+  setHint();
+  draw();
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (mode === 'play') update(dt);
+    else if (mode === 'over') updateFx(dt);
+    draw();
+    hud();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+
+</body></html>

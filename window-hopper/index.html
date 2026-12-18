@@ -1,0 +1,149 @@
+<!doctype html>
+<!-- index.html — dev entry point: markup, responsive safe-area CSS, single dark theme token setup, HUD, XP bar, level-up overlay and ordered classic script tags. -->
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Window Hopper</title>
+<meta name="claude:search" content="Top-down 2D arcade shooter prototype with roguelite level-ups. Move a blue circle with WASD, dash with space between gray windows, and aim with the mouse while it auto-fires glowing blue bullets. Red crawler, dasher, shooter, akimbo, beamer enemies and a periodic Gunner miniboss spawn from the screen edges or drop in through red windows. Chance-based teal helpful windows grant buffs (Heal, Shield, Haste, Freeze Trap): heal 2 HP once, absorb one hit with a 4x glowing shield, boost attack speed for the window's duration, or freeze enemies inside after a short delay. Kills fill a golden XP bar and each level up offers six upgrades.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
+<style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<style>
+  /* Layout: full-bleed canvas, HUD top-left, golden XP bar bottom-center, upgrade picker as a centered overlay. Single dark look by design. */
+  :root {
+    --bg: #000;
+    --ink: #e9ebef;
+    --dim: #8a8f99;
+    --win: #c9cdd3;
+    --win-edge: #8f949d;
+    --win-bar: #b2b7bf;
+    --win-load: #43474f;
+    --rwin: #c4565c;
+    --rwin-edge: #7e2b30;
+    --rwin-bar: #a6414a;
+    --tele: #9aa0a9;
+    --flash: #fff;
+    --arrow: #2f7bff;
+    --arrow-slow: #5a6c93;
+    --accent: #6aa0ff;
+    --red: #ff3b44;
+    --red-edge: #8f1820;
+    --gold: #f5b82e;
+    --dark-blue: #0b2458;
+    --heal: #6dffa8;
+    --help: #8fe3e6;
+    --help-edge: #3f8d96;
+    --help-bar: #63c4ca;
+    --display: 'Space Grotesk', system-ui, sans-serif;
+    --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; }
+  body { background: var(--bg); color: var(--ink); overflow: hidden; }
+  #stage { position: relative; width: 100%; height: 100%; outline: none; cursor: crosshair; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; flex-wrap: wrap; gap: 4px 22px; align-items: baseline;
+    padding-top: 12px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    font: 12px var(--mono); color: var(--dim); pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .hud .name { font: 700 13px var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
+  .hud .lab { text-transform: uppercase; letter-spacing: .08em; font-size: 10px; margin-right: 6px; }
+  .hud .val { color: var(--ink); }
+  .hint {
+    position: absolute; bottom: 58px; left: 50%; transform: translateX(-50%);
+    max-width: calc(100% - 32px); text-align: center;
+    padding: 7px 12px; border: 1px solid #2a2d33; border-radius: 6px;
+    background: rgba(0,0,0,.65); font: 12px var(--mono); color: var(--dim);
+    pointer-events: none;
+  }
+  .hint.ready { color: var(--accent); border-color: var(--accent); }
+  .hint.over { color: var(--red); border-color: var(--red); }
+
+  .xp {
+    position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
+    width: min(640px, calc(100% - 32px)); padding-bottom: 12px;
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    pointer-events: none;
+  }
+  .xp-lab { font: 700 13px var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--gold); }
+  .xp-track { width: 100%; height: 9px; border-radius: 3px; background: #1a1405; border: 1px solid #4d3b0e; overflow: hidden; }
+  .xp-fill {
+    height: 100%; width: 0;
+    background: linear-gradient(90deg, #d99a12, #ffd45a);
+    box-shadow: 0 0 10px rgba(255, 200, 70, .6);
+    transition: width .15s ease-out;
+  }
+
+  .levelup {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+    background: rgba(0, 0, 0, .74); cursor: default;
+  }
+  .lv-title { font: 700 28px var(--display); color: var(--gold); letter-spacing: .06em; text-transform: uppercase; }
+  .lv-cards { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; max-width: 660px; }
+  .card {
+    width: 200px; min-width: 0; text-align: left; padding: 14px;
+    background: #0c0a04; border: 1px solid #5b4712; border-radius: 8px;
+    color: var(--ink); font: inherit; cursor: pointer;
+  }
+  @media (max-width: 520px) {
+    .lv-cards { gap: 10px; }
+    .card { width: 148px; padding: 10px; }
+  }
+  .card:hover, .card:focus-visible { border-color: var(--gold); box-shadow: 0 0 18px rgba(245, 184, 46, .25); outline: none; }
+  .card .k { font: 11px var(--mono); color: var(--gold); }
+  .card .nm { font: 700 17px var(--display); margin: 6px 0 4px; }
+  .card .ds { font: 12px var(--mono); color: var(--dim); }
+  .card .ow { font: 11px var(--mono); color: var(--gold); margin-top: 8px; }
+  .lv-sub { font: 12px var(--mono); color: var(--dim); }
+</style>
+</head><body>
+<div id="stage" tabindex="0">
+  <canvas id="c"></canvas>
+  <div class="hud">
+    <span class="name">Window Hopper</span>
+    <span><span class="lab">Time</span><span class="val" id="hTime">0:00</span></span>
+    <span><span class="lab">HP</span><span class="val" id="hHp">5</span></span>
+    <span><span class="lab">Kills</span><span class="val" id="hKills">0</span></span>
+    <span><span class="lab">Windows</span><span class="val" id="hWin">0</span></span>
+    <span><span class="lab">Stranded</span><span class="val" id="hStr">0.0s</span></span>
+  </div>
+  <div class="hint ready" id="hint">Click or press any key to start</div>
+  <div class="xp">
+    <div class="xp-lab" id="xpLab">Lvl 1</div>
+    <div class="xp-track"><div class="xp-fill" id="xpFill"></div></div>
+  </div>
+  <div class="levelup" id="lv" hidden>
+    <div class="lv-title">Level up</div>
+    <div class="lv-cards" id="lvCards"></div>
+    <div class="lv-sub">Click a card or press 1 - 6</div>
+  </div>
+</div>
+
+<!-- Ordered classic scripts sharing the single WH namespace (no modules/bundler). -->
+<script src="src/config.js"></script>
+<script src="src/util.js"></script>
+<script src="src/state.js"></script>
+<script src="src/input.js"></script>
+<script src="src/player.js"></script>
+<script src="src/projectiles.js"></script>
+<script src="src/map/windows.js"></script>
+<script src="src/enemies/enemy.js"></script>
+<script src="src/enemies/crawler.js"></script>
+<script src="src/enemies/shooter.js"></script>
+<script src="src/enemies/akimbo.js"></script>
+<script src="src/enemies/gunner.js"></script>
+<script src="src/enemies/dasher.js"></script>
+<script src="src/enemies/beamer.js"></script>
+<script src="src/systems/difficulty.js"></script>
+<script src="src/systems/spawner.js"></script>
+<script src="src/systems/xp.js"></script>
+<script src="src/systems/fx.js"></script>
+<script src="src/systems/hud.js"></script>
+<script src="src/game.js"></script>
+</body></html>

@@ -1,0 +1,49 @@
+/* util.js — owns small math/random/colour helpers shared by every module.
+ * Reads: nothing (uses Math.random).
+ * Exposes: WH.util { rand, lerp, TAU, wrap, shuffle, mix, rectGap, overlapFrac }.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH = window.WH || {};
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const lerp = (a, b, k) => a + (b - a) * k;
+  const TAU = Math.PI * 2;
+
+  function wrap(a) {
+    return Math.atan2(Math.sin(a), Math.cos(a));
+  }
+
+  function shuffle(a) {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  // Hex colour blend; returns the endpoint unchanged at/below 0 or at/above 1.
+  function mix(a, b, k) {
+    if (k <= 0) return a;
+    if (k >= 1) return b;
+    const p = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16));
+    const x = p(a), y = p(b);
+    return 'rgb(' + x.map((v, i) => Math.round(v + (y[i] - v) * k)).join(',') + ')';
+  }
+
+  // Shortest distance between two axis-aligned rects {x, y, w, h}.
+  function rectGap(a, b) {
+    const dx = Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w));
+    const dy = Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h));
+    return Math.hypot(dx, dy);
+  }
+
+  // Overlap area as a fraction of the smaller rect's area.
+  function overlapFrac(a, b) {
+    const ox = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+    const oy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    return (ox * oy) / Math.min(a.w * a.h, b.w * b.h);
+  }
+
+  WH.util = { rand, lerp, TAU, wrap, shuffle, mix, rectGap, overlapFrac };
+})();

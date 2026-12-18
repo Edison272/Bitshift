@@ -1,0 +1,2307 @@
+<!doctype html>
+<!-- index.html — dev entry point: markup, responsive safe-area CSS, single dark theme token setup, HUD, XP bar, level-up overlay and ordered classic script tags. -->
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Window Hopper</title>
+<meta name="claude:search" content="Top-down 2D arcade shooter prototype with roguelite level-ups. Move a blue circle with WASD, dash with space between gray windows, and aim with the mouse while it auto-fires glowing blue bullets. Red crawler, dasher, shooter, akimbo, beamer enemies and a periodic Gunner miniboss spawn from the screen edges or drop in through red windows. Chance-based teal helpful windows grant buffs (Heal, Shield, Haste, Freeze Trap): heal 2 HP once, absorb one hit with a 4x glowing shield, boost attack speed for the window's duration, or freeze enemies inside after a short delay. Kills fill a golden XP bar and each level up offers six upgrades.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
+<style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<style>
+  /* Layout: full-bleed canvas, HUD top-left, golden XP bar bottom-center, upgrade picker as a centered overlay. Single dark look by design. */
+  :root {
+    --bg: #000;
+    --ink: #e9ebef;
+    --dim: #8a8f99;
+    --win: #c9cdd3;
+    --win-edge: #8f949d;
+    --win-bar: #b2b7bf;
+    --win-load: #43474f;
+    --rwin: #c4565c;
+    --rwin-edge: #7e2b30;
+    --rwin-bar: #a6414a;
+    --tele: #9aa0a9;
+    --flash: #fff;
+    --arrow: #2f7bff;
+    --arrow-slow: #5a6c93;
+    --accent: #6aa0ff;
+    --red: #ff3b44;
+    --red-edge: #8f1820;
+    --gold: #f5b82e;
+    --dark-blue: #0b2458;
+    --heal: #6dffa8;
+    --help: #8fe3e6;
+    --help-edge: #3f8d96;
+    --help-bar: #63c4ca;
+    --display: 'Space Grotesk', system-ui, sans-serif;
+    --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; }
+  body { background: var(--bg); color: var(--ink); overflow: hidden; }
+  #stage { position: relative; width: 100%; height: 100%; outline: none; cursor: crosshair; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; flex-wrap: wrap; gap: 4px 22px; align-items: baseline;
+    padding-top: 12px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    font: 12px var(--mono); color: var(--dim); pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .hud .name { font: 700 13px var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
+  .hud .lab { text-transform: uppercase; letter-spacing: .08em; font-size: 10px; margin-right: 6px; }
+  .hud .val { color: var(--ink); }
+  .hint {
+    position: absolute; bottom: 58px; left: 50%; transform: translateX(-50%);
+    max-width: calc(100% - 32px); text-align: center;
+    padding: 7px 12px; border: 1px solid #2a2d33; border-radius: 6px;
+    background: rgba(0,0,0,.65); font: 12px var(--mono); color: var(--dim);
+    pointer-events: none;
+  }
+  .hint.ready { color: var(--accent); border-color: var(--accent); }
+  .hint.over { color: var(--red); border-color: var(--red); }
+
+  .xp {
+    position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
+    width: min(640px, calc(100% - 32px)); padding-bottom: 12px;
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    pointer-events: none;
+  }
+  .xp-lab { font: 700 13px var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--gold); }
+  .xp-track { width: 100%; height: 9px; border-radius: 3px; background: #1a1405; border: 1px solid #4d3b0e; overflow: hidden; }
+  .xp-fill {
+    height: 100%; width: 0;
+    background: linear-gradient(90deg, #d99a12, #ffd45a);
+    box-shadow: 0 0 10px rgba(255, 200, 70, .6);
+    transition: width .15s ease-out;
+  }
+
+  .levelup {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+    background: rgba(0, 0, 0, .74); cursor: default;
+  }
+  .lv-title { font: 700 28px var(--display); color: var(--gold); letter-spacing: .06em; text-transform: uppercase; }
+  .lv-cards { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; max-width: 660px; }
+  .card {
+    width: 200px; min-width: 0; text-align: left; padding: 14px;
+    background: #0c0a04; border: 1px solid #5b4712; border-radius: 8px;
+    color: var(--ink); font: inherit; cursor: pointer;
+  }
+  @media (max-width: 520px) {
+    .lv-cards { gap: 10px; }
+    .card { width: 148px; padding: 10px; }
+  }
+  .card:hover, .card:focus-visible { border-color: var(--gold); box-shadow: 0 0 18px rgba(245, 184, 46, .25); outline: none; }
+  .card .k { font: 11px var(--mono); color: var(--gold); }
+  .card .nm { font: 700 17px var(--display); margin: 6px 0 4px; }
+  .card .ds { font: 12px var(--mono); color: var(--dim); }
+  .card .ow { font: 11px var(--mono); color: var(--gold); margin-top: 8px; }
+  .lv-sub { font: 12px var(--mono); color: var(--dim); }
+</style>
+</head><body>
+<div id="stage" tabindex="0">
+  <canvas id="c"></canvas>
+  <div class="hud">
+    <span class="name">Window Hopper</span>
+    <span><span class="lab">Time</span><span class="val" id="hTime">0:00</span></span>
+    <span><span class="lab">HP</span><span class="val" id="hHp">5</span></span>
+    <span><span class="lab">Kills</span><span class="val" id="hKills">0</span></span>
+    <span><span class="lab">Windows</span><span class="val" id="hWin">0</span></span>
+    <span><span class="lab">Stranded</span><span class="val" id="hStr">0.0s</span></span>
+  </div>
+  <div class="hint ready" id="hint">Click or press any key to start</div>
+  <div class="xp">
+    <div class="xp-lab" id="xpLab">Lvl 1</div>
+    <div class="xp-track"><div class="xp-fill" id="xpFill"></div></div>
+  </div>
+  <div class="levelup" id="lv" hidden>
+    <div class="lv-title">Level up</div>
+    <div class="lv-cards" id="lvCards"></div>
+    <div class="lv-sub">Click a card or press 1 - 6</div>
+  </div>
+</div>
+
+<!-- Ordered classic scripts sharing the single WH namespace (no modules/bundler). -->
+<script>
+/* ===== src/config.js ===== */
+/* config.js — owns the single CFG tuning table for the whole game.
+ * Reads: nothing.
+ * Exposes: WH.CFG (every design and tuning constant).
+ */
+(function () {
+  'use strict';
+  const WH = window.WH = window.WH || {};
+
+  // ---- Tuning knobs (all the design numbers live here) ----
+  // Distances and speeds are in arrow-lengths (S) and arrow-lengths per second.
+  // "ramp" goes 0 -> 1 over rampSeconds, and everything that scales hits full intensity at 1.
+  const CFG = {
+    rampSeconds: 300,
+    // windows
+    startWindows: 12, startTarget: 13, endTarget: 7,          // normal window cap wobbles 6-8 at full ramp (red enemy windows are extra)
+    teleStart: 1.8, teleEnd: 1.0,
+    liveStart: [5, 8], liveEnd: [2.2, 3.5],
+    blink: 1.3, blinkEnd: 0.9, blinkHz: 7,
+    spawnStart: [0.25, 0.45], spawnEnd: [0.06, 0.12],         // faster window spawn attempts (map also refills immediately to target)
+    newLifeMult: 1.3,                                         // non-starting windows live 30% longer
+    overlapMax: 0.4, overlapWidthMax: 0.5, reachFrac: 0.8, minAlive: 2, blinkStagger: 0.7, blinkStaggerEnd: 0.35, // max overlap: 40% area, 50% width
+    redStart: 0.2, redEnd: 0.7, redAfter: 4,                  // chance a new window is red
+    redEnemiesStart: 1, redEnemiesEnd: 4.5, redFade: 0.8,   // enemies dropped per red window
+    // helpful windows (teal; never red; count toward the normal cap)
+    helpfulChance: 0.22,                                     // chance a normal window is helpful
+    helpHeal: 2,                                               // heal buff amount
+    shieldRadiusMult: 4,                                       // shield ring radius vs player radius
+    hasteMult: 0.8,                                            // fire-interval multiplier while Haste is active (20% faster; lasts window lifetime)
+    freezeDelay: 2, freezeDuration: 3,                         // trap delay; frozen enemy duration
+    // player
+    walk: 11, slowMult: 0.3,
+    playerR: 0.34 * 1.5,                                       // player circle radius in S (50% larger)
+    playerOutline: 2.5 * 0.5,                                  // white outline is 50% thinner
+    pointerTri: 0.2 * 2.75,                                    // aim arrow reference scale (width is half its base)
+    pointerArcWidth: 2.5 * 0.5,                                // aim arc is 0.5x as thick
+    pointerDist: 2.2,                                          // aim arc radius multiplier (slightly farther out)
+    glowR: 2.0, glowAlpha: 0.36,                               // weaker, smaller passive glow gradient
+    dashLen: 5.25, dashTime: 0.052 / 1.25 + 0.2, dashCooldown: 0.55 * 2.2, // base duration +0.2s, -25% distance, +120% cooldown
+    pGhost: 0.6, tGhost: 1.0, ghostLife: 0.35,                // afterimage spacing (arrow-lengths) and fade time
+    hp: 5, invuln: 1.2,
+    fireEvery: 0.28, shotSpeed: 30,                           // player fire interval doubled (50% slower)
+    spreadDeg: 20, spreadArcFrac: 0.2,                        // 20 degree bullet spread; arc = 20% of a semicircle
+    regenEvery: 8, regenStep: 0.8, regenMin: 2.5,             // regen heal interval; each extra stack shortens it
+    // xp
+    firstLevelKills: 3, killsPerLevel: 2,                     // 3 kills first, then +2 each level
+    upgradeChoices: 6,                                        // cards offered per level-up
+    // enemies (shared)
+    enemyScale: 0.56,                                         // enemy radius vs arrow length
+    spawnCooldown: 1, spawnSlow: 0.4,
+    capStart: 5, capEnd: 20,
+    edgeStart: 3.5, edgeEnd: 1.1, edgeTele: 1.1,
+    speedGain: 0.35, shootGain: 0.4, hpGain: 0.6,             // extra intensity at full ramp
+    enemyShotR: 0.28 * 0.7, enemyShotHitR: 0.35,              // shooter/akimbo bullets are 30% smaller
+    slowTime: 2.5, slowBase: 0.3, slowPerStack: 0.15, slowMax: 0.7, // bullet slow effect
+    dashDmg: 1, dashKbSpeed: 18, dashKbDecay: 10,             // dash attack damage / knockback impulse
+    // crawler (slow contact grunt)
+    crawlerHp: 3, crawlerSpeed: 1.8,
+    crawlerStride: 0.8, crawlerArmRadius: 0.34, crawlerArmOffset: 0.95, crawlerArmSwing: 0.55,
+    // shooter
+    shooterHp: 5, shooterSpeed: 3, shooterRange: 12 * 1.35, shooterShootEvery: [1.5, 1.5], // base: 1 shot per 1.5s
+    bulletSpeed: 7, strafeSpeed: 4,
+    shooterCloseRate: 1.5, shooterCloseRange: 7,              // +50% attack speed inside this range (S)
+    // akimbo (dual-gun strafing shooter variant)
+    akimboHp: 5, akimboSpeed: 3, akimboRange: 12, akimboStrafeRange: 7,
+    akimboGunOffset: 0.46, akimboGunGx: 0.45, akimboGunLen: 0.68, akimboGunW: 0.32,
+    akimboBurst: 2, akimboEvery: 2.5, akimboBurstGap: 0.3,    // 2 bullets, 0.3s apart, every 2.5s
+    akimboCloseBurst: 4, akimboCloseEvery: 1.5,               // inside strafe range: 4 bullets every 1.5s
+    closeStrafeRate: 1, closeStrafeSpeed: 1.5,                // up close: faster and more frequent strafing
+    // dasher
+    dasherHp: 4, dasherSpeed: 4.5, dasherRange: 20, chargeTime: 0.75, dasherDashSpeed: 26, dasherDashTime: 0.45,
+    recover: 0.6, dasherDashCdRange: [1.8, 2.6],
+    // beamer
+    beamerMax: 2,                                             // at most 2 alive or pending
+    beamerHp: 8, beamerSpeed: 2.2, beamerKeep: 8,
+    aimTime: 1.5, aimLock: 0.4,                               // telegraph length; aim freezes for the last part
+    beamTime: 1, beamerRecover: 0.8, beamerCdRange: [2.2, 3.2],
+    // gunner miniboss (spawns every 2 minutes near the map center)
+    gunnerEvery: 120, gunnerScale: 1.5, gunnerSpawnJitter: 1.5, // half the old 3x size
+    gunnerHp: 60, gunnerSpeed: 1.2, gunnerCenterRadius: 6,
+    gunnerTurn: 1, gunnerTele: 2,                             // 1s rotation inside the 2s telegraph
+    gunnerArcDeg: 45, gunnerArcLen: 14,
+    gunnerFireTime: 3, gunnerShotEvery: 0.2 / 1.5, gunnerShots: 23, // +50% fire rate (23 shots fit in 3s)
+    gunnerShotSpeedMult: 3,                                   // 3x standard bullet speed
+    gunnerShotLong: 0.27 * 1.3, gunnerShotShort: 0.15 * 1.3,  // 30% larger oval shots
+    gunnerMuzzle: 2.6,
+    // level-based grunt spawn chances
+    spawnDasherChance: 0.35, spawnShooterChance: 0.25, spawnBeamerChance: 0.15, spawnAkimboChance: 0.15
+  };
+
+  WH.CFG = CFG;
+})();
+
+/* ===== src/util.js ===== */
+/* util.js — owns small math/random/colour helpers shared by every module.
+ * Reads: nothing (uses Math.random).
+ * Exposes: WH.util { rand, lerp, TAU, wrap, shuffle, mix, rectGap, overlapFrac }.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH = window.WH || {};
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const lerp = (a, b, k) => a + (b - a) * k;
+  const TAU = Math.PI * 2;
+
+  function wrap(a) {
+    return Math.atan2(Math.sin(a), Math.cos(a));
+  }
+
+  function shuffle(a) {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  // Hex colour blend; returns the endpoint unchanged at/below 0 or at/above 1.
+  function mix(a, b, k) {
+    if (k <= 0) return a;
+    if (k >= 1) return b;
+    const p = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16));
+    const x = p(a), y = p(b);
+    return 'rgb(' + x.map((v, i) => Math.round(v + (y[i] - v) * k)).join(',') + ')';
+  }
+
+  // Shortest distance between two axis-aligned rects {x, y, w, h}.
+  function rectGap(a, b) {
+    const dx = Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w));
+    const dy = Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h));
+    return Math.hypot(dx, dy);
+  }
+
+  // Overlap area as a fraction of the smaller rect's area.
+  function overlapFrac(a, b) {
+    const ox = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+    const oy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    return (ox * oy) / Math.min(a.w * a.h, b.w * b.h);
+  }
+
+  WH.util = { rand, lerp, TAU, wrap, shuffle, mix, rectGap, overlapFrac };
+})();
+
+/* ===== src/state.js ===== */
+/* state.js — owns WH.G (all shared mutable game state), the canvas/context,
+ * DOM element references and the CSS colour tokens.
+ * Reads: DOM (#c, #stage, HUD, XP bar, level-up overlay), CSS custom properties,
+ *        WH.CFG (initial miniboss timer).
+ * Exposes: WH.G, WH.dom, WH.COL.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH = window.WH || {};
+
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  const stage = document.getElementById('stage');
+  const hTime = document.getElementById('hTime'), hWin = document.getElementById('hWin'), hStr = document.getElementById('hStr');
+  const hHp = document.getElementById('hHp'), hKills = document.getElementById('hKills');
+  const hint = document.getElementById('hint');
+  const xpLab = document.getElementById('xpLab'), xpFill = document.getElementById('xpFill');
+  const lv = document.getElementById('lv'), lvCards = document.getElementById('lvCards');
+  const css = window.getComputedStyle(document.documentElement);
+  const col = n => css.getPropertyValue(n).trim();
+  const COL = {
+    bg: col('--bg'), win: col('--win'), edge: col('--win-edge'), bar: col('--win-bar'), load: col('--win-load'),
+    rwin: col('--rwin'), redge: col('--rwin-edge'), rbar: col('--rwin-bar'),
+    tele: col('--tele'), flash: col('--flash'), arrow: col('--arrow'), slow: col('--arrow-slow'),
+    accent: col('--accent'), dark: col('--dark-blue'), heal: col('--heal'),
+    red: col('--red'), redEdge: col('--red-edge'),
+    help: col('--help'), helpEdge: col('--help-edge'), helpBar: col('--help-bar')
+  };
+
+  const G = {
+    W: 0, H: 0, S: 0, DPR: 1,
+    t: 0, mode: 'ready', keys: {}, mouse: { x: 0, y: 0 },
+    wins: [], P: null, ghosts: [],
+    enemies: [], pending: [], pshots: [], eshots: [], fx: [], traps: [],
+    spawnT: 1.5, edgeT: 1.5, gunnerT: WH.CFG.gunnerEvery, lastBlink: -9, dashBuf: 0,
+    kills: 0, stranded: 0, shake: 0,
+    lvl: 1, xp: 0, need: 3, picks: 0, options: [],
+    U: { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, dashKb: 0, slow: 0, regen: 0, n: {} }
+  };
+
+  WH.G = G;
+  WH.dom = { cv, ctx, stage, hTime, hWin, hStr, hHp, hKills, hint, xpLab, xpFill, lv, lvCards };
+  WH.COL = COL;
+})();
+
+/* ===== src/input.js ===== */
+/* input.js — owns keyboard/pointer/focus listeners and ready -> play /
+ * level-up key handling; delegates restart to WH.game.reset.
+ * Reads: WH.G { mode, keys, mouse, dashBuf }, WH.dom { stage, lvCards },
+ *        WH.game.reset, WH.hud.setHint, WH.xp.choose.
+ * Exposes: WH.input { init }.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const G = WH.G;
+  const dom = WH.dom;
+
+  // Cards offered per level-up (CFG.upgradeChoices = 6): keyboard 1-6 and clicks.
+  const PICK = {
+    Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4, Digit6: 5,
+    Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3, Numpad5: 4, Numpad6: 5
+  };
+  const GAME_KEYS = ['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+
+  function begin() {
+    G.mode = 'play';
+    WH.hud.setHint();
+  }
+
+  function init() {
+    window.addEventListener('keydown', e => {
+      if (GAME_KEYS.includes(e.code)) e.preventDefault();
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code === 'KeyR') { WH.game.reset(); G.mode = 'play'; WH.hud.setHint(); return; }
+      if (G.mode === 'levelup') {
+        if (e.code in PICK) WH.xp.choose(PICK[e.code]);
+        else G.keys[e.code] = true;
+        return;
+      }
+      const wasReady = G.mode === 'ready';
+      if (wasReady && e.code !== 'Tab') begin();
+      G.keys[e.code] = true;
+      if (wasReady) return;
+      if (e.code === 'Space' && !e.repeat && G.mode === 'play') G.dashBuf = 0.15;
+    });
+    window.addEventListener('keyup', e => { G.keys[e.code] = false; });
+    window.addEventListener('blur', () => { G.keys = {}; });
+    dom.stage.addEventListener('pointermove', e => {
+      const r = dom.stage.getBoundingClientRect();
+      G.mouse.x = e.clientX - r.left; G.mouse.y = e.clientY - r.top;
+    });
+    dom.stage.addEventListener('pointerdown', e => {
+      dom.stage.focus();
+      if (G.mode === 'play' || G.mode === 'ready') {
+        const r = dom.stage.getBoundingClientRect();
+        G.mouse.x = e.clientX - r.left; G.mouse.y = e.clientY - r.top;
+      }
+      if (G.mode === 'ready') begin();
+    });
+    dom.lvCards.addEventListener('click', e => {
+      const b = e.target.closest ? e.target.closest('.card') : null;
+      if (b) WH.xp.choose(+b.dataset.i);
+    });
+  }
+
+  WH.input = { init };
+})();
+
+/* ===== src/player.js ===== */
+/* player.js — owns the player entity P: reset state, movement, dash, aiming,
+ * spread auto-fire (haste-window boost), helpful shield/heal effects, regen,
+ * damage/invulnerability, blue glow/particles, shield ring and the circle
+ * player + pointer indicator drawing.
+ * Reads: WH.G { P, keys, mouse, wins, U, dashBuf, stranded, shake, mode, t, W, H, S },
+ *        WH.CFG, WH.util, WH.COL, WH.dom.ctx, WH.fx, WH.windows.
+ * Exposes: WH.player { reset, update, hurt, draw, dashDistance, regenInterval }.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const CFG = WH.CFG;
+  const G = WH.G;
+  const { rand, TAU, mix } = WH.util;
+  const ctx = WH.dom.ctx;
+  const COL = WH.COL;
+
+  function reset() {
+    G.P = {
+      x: G.W / 2, y: G.H / 2, ang: -Math.PI / 2, fx: 0, fy: -1, dx: 0, dy: -1,
+      cd: 0, cdMax: CFG.dashCooldown, dashT: 0, dashActive: false, dashN: 0, gacc: 0, on: true,
+      hp: CFG.hp, maxHp: CFG.hp, inv: 0, fire: 0, pEmit: 0, regenT: CFG.regenEvery,
+      shield: false, haste: false
+    };
+    G.mouse.x = G.W / 2;
+    G.mouse.y = 0;
+  }
+
+  function dashDistance() {
+    return G.S * CFG.dashLen * G.U.dash;
+  }
+
+  function regenInterval() {
+    const stacks = Math.max(1, G.U.regen || 1);
+    return Math.max(CFG.regenMin, CFG.regenEvery * Math.pow(CFG.regenStep, stacks - 1));
+  }
+
+  // Passive glow is 0 after a dash and fades linearly back in during the
+  // remaining cooldown, reaching full strength when dash is ready again.
+  function glowLevel() {
+    const P = G.P;
+    if (P.dashActive) return 0;
+    if (P.cd <= 0) return 1;
+    const fadeSpan = Math.max(0.001, P.cdMax - CFG.dashTime);
+    return Math.max(0, Math.min(1, 1 - P.cd / fadeSpan));
+  }
+
+  // Continuous blue drifting particles; faster during a dash strike, and
+  // scaled by the passive glow so they vanish and fade back in after a dash.
+  function emitParticles(dt, dashAtk, glow) {
+    const P = G.P, S = G.S;
+    P.pEmit += dt * (dashAtk ? 60 : 12 * glow);
+    while (P.pEmit >= 1) {
+      P.pEmit -= 1;
+      const a = Math.random() * TAU, rr = S * CFG.playerR * rand(0.7, 1.15);
+      const sp = S * rand(0.35, 1.1), l = rand(0.35, 0.75);
+      G.fx.push({
+        k: 'dot', x: P.x + Math.cos(a) * rr, y: P.y + Math.sin(a) * rr,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, l, l0: l,
+        s: S * rand(0.045, 0.1), drag: 1.6, c: COL.accent
+      });
+    }
+  }
+
+  function update(dt) {
+    const P = G.P, S = G.S;
+    const keys = G.keys, mouse = G.mouse;
+
+    // movement input
+    const ix = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+    const iy = (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0);
+    const il = Math.hypot(ix, iy);
+    let ux = 0, uy = 0;
+    if (il) { ux = ix / il; uy = iy / il; P.fx = ux; P.fy = uy; }
+
+    P.cd = Math.max(0, P.cd - dt);
+    P.inv = Math.max(0, P.inv - dt);
+    G.dashBuf = Math.max(0, G.dashBuf - dt);
+    if (G.dashBuf > 0 && P.cd <= 0 && P.dashT <= 0) {
+      P.dashT = CFG.dashTime; P.cdMax = CFG.dashCooldown * G.U.cd; P.cd = P.cdMax; G.dashBuf = 0;
+      P.dx = il ? ux : P.fx; P.dy = il ? uy : P.fy;
+      P.gacc = S * CFG.pGhost;                                   // first echo drops at the start point
+      P.dashN++;
+    }
+    P.on = WH.windows.supported();
+    WH.windows.updateHelpful(dt);
+    P.dashActive = P.dashT > 0;
+    if (P.dashT > 0) {
+      const step = Math.min(dt, P.dashT), ox = P.x, oy = P.y;
+      P.x += P.dx * (dashDistance() / CFG.dashTime) * step;
+      P.y += P.dy * (dashDistance() / CFG.dashTime) * step;
+      WH.fx.emitGhosts(P, ox, oy, P.x, P.y, S * CFG.pGhost, (x, y) => G.ghosts.push({ k: 'p', x, y, a: P.ang, l: CFG.ghostLife, l0: CFG.ghostLife }));
+      P.dashT = Math.max(0, P.dashT - dt);
+    } else {
+      const sp = S * CFG.walk * (P.on ? G.U.speed : CFG.slowMult);
+      P.x += ux * sp * dt; P.y += uy * sp * dt;
+      if (!P.on) G.stranded += dt;
+    }
+    const pr = S * CFG.playerR;
+    P.x = Math.max(pr, Math.min(G.W - pr, P.x));
+    P.y = Math.max(pr, Math.min(G.H - pr, P.y));
+
+    // aim + spread auto-fire at the mouse
+    const ax = mouse.x - P.x, ay = mouse.y - P.y;
+    if (Math.hypot(ax, ay) > 1) P.ang = Math.atan2(ay, ax);
+    P.fire -= dt;
+    if (P.fire <= 0) {
+      P.fire = (CFG.fireEvery / G.U.fire) * (P.haste ? CFG.hasteMult : 1);
+      const spread = CFG.spreadDeg * Math.PI / 180;
+      const a = P.ang + (Math.random() - 0.5) * spread;
+      WH.projectiles.spawnPlayerShot(P.x, P.y, Math.cos(a), Math.sin(a), a);
+    }
+
+    // regeneration: heal 1 HP on a timer; extra stacks shorten the interval
+    if (G.U.regen > 0) {
+      P.regenT -= dt;
+      if (P.regenT <= 0) {
+        P.regenT = regenInterval();
+        if (P.hp < P.maxHp) { P.hp++; WH.fx.plusBurst(P.x, P.y); }
+      }
+    }
+
+    emitParticles(dt, P.dashActive && G.U.dashAtk > 0, glowLevel());
+  }
+
+  function hurt() {
+    const P = G.P;
+    // Dashing dodges every attack (contact, dasher, bullets and beams).
+    if (P.inv > 0 || P.dashActive || P.dashT > 0 || G.mode !== 'play') return;
+    // The shield has no hitbox of its own: it only absorbs an attack that
+    // already reached the player's hitbox, then breaks immediately.
+    if (P.shield) {
+      P.shield = false;
+      WH.fx.explode(P.x, P.y, 16, 12, COL.help);
+      return;
+    }
+    P.hp--; P.inv = CFG.invuln; G.shake = 0.3;
+    if (P.hp <= 0) { G.mode = 'over'; WH.hud.setHint(); }
+  }
+
+  // Hollow glowing shield ring, 4x the player's radius.
+  function drawShield(x, y, pr) {
+    const S = G.S;
+    ctx.save();
+    ctx.strokeStyle = COL.help; ctx.lineWidth = Math.max(2, S * 0.14);
+    ctx.shadowColor = COL.help; ctx.shadowBlur = S * 1.4;
+    ctx.globalAlpha = 0.82 + 0.18 * Math.sin(G.t * 4.5);
+    ctx.beginPath(); ctx.arc(x, y, pr * CFG.shieldRadiusMult, 0, TAU); ctx.stroke();
+    ctx.restore();
+  }
+
+  // Aim pointer: a thin arc (20% of a semicircle for the 20 degree spread)
+  // slightly farther from the player, with a narrower arrow at its outer edge.
+  function drawPointer(x, y, ang, pr) {
+    const dist = pr * CFG.pointerDist, sweep = Math.PI * CFG.spreadArcFrac;
+    const tri = G.S * CFG.pointerTri, arrowW = tri * 0.5, arrowLen = tri * 1.15;
+    const edge = dist + CFG.pointerArcWidth / 2;
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(ang);
+    ctx.strokeStyle = COL.accent; ctx.fillStyle = COL.accent;
+    ctx.lineWidth = CFG.pointerArcWidth; ctx.shadowColor = COL.accent; ctx.shadowBlur = G.S * 0.45;
+    ctx.beginPath(); ctx.arc(0, 0, dist, -sweep / 2, sweep / 2); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(edge + arrowLen, 0);
+    ctx.lineTo(edge, -arrowW / 2);
+    ctx.lineTo(edge, arrowW / 2);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  function draw() {
+    if (G.mode === 'over') return;
+    const P = G.P, S = G.S, pr = S * CFG.playerR;
+    const dashAtk = P.dashActive && G.U.dashAtk > 0;
+    const glow = glowLevel();
+    const flick = P.inv > 0 && Math.floor(P.inv * 14) % 2 === 0;
+
+    // dark-blue pulsing circle whenever the player is not on a window
+    if (!P.on) {
+      const pulse = 1 + 0.1 * Math.sin(G.t * 2.2);
+      const br = pr * 2 * pulse;
+      ctx.save();
+      ctx.globalAlpha = 0.55; ctx.fillStyle = COL.dark;
+      ctx.beginPath(); ctx.arc(P.x, P.y, br, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 0.85; ctx.strokeStyle = COL.dark; ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // weak blue radial-gradient glow halo; gone after a dash until cooldown fades it back in
+    if (glow > 0.005 || dashAtk) {
+      ctx.save();
+      const glowR = pr * (dashAtk ? 3.2 : CFG.glowR);
+      const grad = ctx.createRadialGradient(P.x, P.y, pr * 0.25, P.x, P.y, glowR);
+      if (dashAtk) {
+        grad.addColorStop(0, 'rgba(230,245,255,0.90)');
+        grad.addColorStop(0.45, 'rgba(90,165,255,0.65)');
+        grad.addColorStop(1, 'rgba(47,123,255,0)');
+      } else {
+        const a = (CFG.glowAlpha * glow).toFixed(3);
+        grad.addColorStop(0, 'rgba(90,165,255,' + a + ')');
+        grad.addColorStop(1, 'rgba(47,123,255,0)');
+      }
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.arc(P.x, P.y, glowR, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+
+    // circle body: blue fill + glow-dependent outline. The outline is part of
+    // the passive glow: dark-blue right after a dash, fading back to white.
+    ctx.save();
+    ctx.beginPath(); ctx.arc(P.x, P.y, pr, 0, TAU);
+    if (dashAtk) {
+      ctx.shadowColor = '#b8dcff'; ctx.shadowBlur = S * 1.9;
+      ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = COL.arrow; ctx.stroke();
+    } else if (flick) {
+      ctx.shadowColor = COL.arrow; ctx.shadowBlur = S * 1.2;
+      ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = COL.arrow; ctx.stroke();
+    } else {
+      ctx.shadowColor = 'rgba(80,155,255,' + (0.9 * glow).toFixed(3) + ')';
+      ctx.shadowBlur = S * 0.9 * glow;
+      ctx.fillStyle = COL.arrow; ctx.fill();
+      ctx.lineWidth = CFG.playerOutline;
+      ctx.strokeStyle = mix(COL.dark, '#fff', glow); ctx.stroke();
+    }
+    ctx.restore();
+
+    if (P.shield) drawShield(P.x, P.y, pr);
+    drawPointer(P.x, P.y, P.ang, pr);
+  }
+
+  WH.player = { reset, update, hurt, draw, dashDistance, regenInterval };
+})();
+
+/* ===== src/projectiles.js ===== */
+/* projectiles.js — owns player shots and enemy shots: creation, movement,
+ * bounds filtering, collisions and drawing.
+ * Reads: WH.G { pshots, eshots, enemies, P, W, H, S }, WH.CFG, WH.COL, WH.dom.ctx.
+ * Exposes: WH.projectiles { spawnPlayerShot, spawnEnemyShot, spawnEnemyShotAt,
+ *          spawnAkimboShot, spawnGunnerShot, updatePlayerShots, updateEnemyShots,
+ *          drawEnemyShot, drawPlayerShot }.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const CFG = WH.CFG;
+  const G = WH.G;
+  const { TAU } = WH.util;
+  const ctx = WH.dom.ctx;
+  const COL = WH.COL;
+
+  function spawnPlayerShot(x, y, cx, cy, a) {
+    const S = G.S;
+    G.pshots.push({
+      x: x + cx * S * 0.6, y: y + cy * S * 0.6,
+      vx: cx * CFG.shotSpeed * S, vy: cy * CFG.shotSpeed * S, a
+    });
+  }
+
+  function spawnEnemyShotAt(x, y, ux, uy) {
+    const S = G.S;
+    G.eshots.push({
+      x, y, vx: ux * CFG.bulletSpeed * S, vy: uy * CFG.bulletSpeed * S
+    });
+  }
+
+  function spawnEnemyShot(e, ux, uy) {
+    spawnEnemyShotAt(e.x + ux * e.r, e.y + uy * e.r, ux, uy);
+  }
+
+  // Akimbo fires one bullet from the selected side barrel (-1 left, +1 right).
+  function spawnAkimboShot(e, ux, uy, side) {
+    const r = e.r, px = -uy, py = ux;
+    const off = r * CFG.akimboGunOffset;
+    const fwd = r * (CFG.akimboGunGx + CFG.akimboGunLen);
+    spawnEnemyShotAt(e.x + ux * fwd + px * off * side, e.y + uy * fwd + py * off * side, ux, uy);
+  }
+
+  // Gunner miniboss fires an oval bullet at 3x standard speed from its muzzle.
+  function spawnGunnerShot(e, a) {
+    const S = G.S, ux = Math.cos(a), uy = Math.sin(a);
+    const m = e.r * CFG.gunnerMuzzle;
+    G.eshots.push({
+      x: e.x + ux * m, y: e.y + uy * m,
+      vx: ux * CFG.bulletSpeed * CFG.gunnerShotSpeedMult * S,
+      vy: uy * CFG.bulletSpeed * CFG.gunnerShotSpeedMult * S,
+      oval: true
+    });
+  }
+
+  // Move, cull, hit enemies (1 damage, 0.07 s white flash), kill and clear dead.
+  function updatePlayerShots(dt) {
+    const S = G.S;
+    for (const b of G.pshots) { b.x += b.vx * dt; b.y += b.vy * dt; }
+    const pad = S * 3;
+    G.pshots = G.pshots.filter(b => b.x > -pad && b.x < G.W + pad && b.y > -pad && b.y < G.H + pad);
+    for (const b of G.pshots) {
+      for (const e of G.enemies) {
+        if (e.hp > 0 && Math.hypot(b.x - e.x, b.y - e.y) < e.r + S * 0.2) {
+          e.hp -= (G.U.dmg || 1); e.hit = 0.07; b.dead = true;
+          if (G.U.slow > 0) e.slowT = CFG.slowTime;
+          WH.fx.explode(b.x, b.y, 3, 5);
+          if (e.hp <= 0) WH.enemy.killEnemy(e);
+          break;
+        }
+      }
+    }
+    G.pshots = G.pshots.filter(b => !b.dead);
+    G.enemies = G.enemies.filter(e => e.hp > 0);
+  }
+
+  // Move enemy bullets, damage the player on contact, then cull off-map shots.
+  function updateEnemyShots(dt) {
+    const S = G.S, P = G.P;
+    const pad = S * 3;
+    for (const b of G.eshots) {
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      const bulletR = b.oval ? (CFG.gunnerShotLong + CFG.gunnerShotShort) / 2 : CFG.enemyShotR;
+      const hitR = S * (bulletR + CFG.enemyShotHitR);
+      if (!P.dashActive && Math.hypot(b.x - P.x, b.y - P.y) < hitR) { b.dead = true; WH.player.hurt(); }
+    }
+    G.eshots = G.eshots.filter(b => !b.dead && b.x > -pad && b.x < G.W + pad && b.y > -pad && b.y < G.H + pad);
+  }
+
+  function drawEnemyShot(b) {
+    const S = G.S;
+    ctx.save();
+    ctx.shadowColor = COL.red; ctx.shadowBlur = S * 0.9;
+    ctx.translate(b.x, b.y);
+    if (b.oval) {                                               // gunner shots: oval along velocity
+      ctx.rotate(Math.atan2(b.vy, b.vx));
+      ctx.beginPath();
+      ctx.ellipse(0, 0, S * CFG.gunnerShotLong, S * CFG.gunnerShotShort, 0, 0, TAU);
+    } else {
+      ctx.beginPath(); ctx.arc(0, 0, S * CFG.enemyShotR, 0, TAU);
+    }
+    ctx.fillStyle = '#fff'; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = COL.red; ctx.stroke();
+    ctx.restore();
+  }
+
+  // White circle with a blue outline and no internal gradient; glow is 1.5x the old blur.
+  function drawPlayerShot(b) {
+    const S = G.S;
+    ctx.save();
+    ctx.shadowColor = 'rgba(70,150,255,0.95)'; ctx.shadowBlur = S * 1.05;
+    ctx.beginPath(); ctx.arc(b.x, b.y, S * 0.24, 0, TAU);
+    ctx.fillStyle = '#fff'; ctx.fill();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = COL.arrow; ctx.stroke();
+    ctx.restore();
+  }
+
+  WH.projectiles = {
+    spawnPlayerShot, spawnEnemyShot, spawnEnemyShotAt, spawnAkimboShot, spawnGunnerShot,
+    updatePlayerShots, updateEnemyShots, drawEnemyShot, drawPlayerShot
+  };
+})();
+
+/* ===== src/map/windows.js ===== */
+/* windows.js — owns the window/platform model: creation, size + uniform
+ * placement (slightly clustered, <= half-width overlap, low-HP adjacency),
+ * spawn timer + immediate refill to the normal window cap (red enemy windows
+ * are extra and never consume the cap), helpful teal windows (heal/shield/
+ * haste/freeze trap), tele -> live -> blink -> dead lifecycle, blink safety
+ * rule, red-window enemy telegraphs, platform support check and window drawing.
+ * Reads: WH.G { wins, pending, enemies, t, lastBlink, spawnT, P, W, H, S },
+ *        WH.CFG, WH.util, WH.COL, WH.dom.ctx, WH.difficulty, WH.player.dashDistance,
+ *        WH.spawner.pickType, WH.fx.plusBurst.
+ * Exposes: WH.windows { make, randSize, place, spawnWindow, updateSpawnTimer,
+ *          updateHelpful, update, canBlink, supported, draw }.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const CFG = WH.CFG;
+  const G = WH.G;
+  const { rand, lerp, TAU, mix, rectGap, overlapFrac } = WH.util;
+  const ctx = WH.dom.ctx;
+  const COL = WH.COL;
+  const HELP_TYPES = ['heal', 'shield', 'haste', 'freeze'];
+  const HELP_LABELS = { heal: 'Heal', shield: 'Shield', haste: 'Haste', freeze: 'Freeze Trap' };
+
+  function rollHelp(red) {
+    if (red || Math.random() >= CFG.helpfulChance) return null;
+    return HELP_TYPES[(Math.random() * HELP_TYPES.length) | 0];
+  }
+
+  function make(x, y, w, h, phase, teleDur, liveDur, red, helpOverride) {
+    const help = red ? null : (helpOverride !== undefined ? helpOverride : rollHelp(false));
+    return {
+      x, y, w, h, phase, age: 0, teleDur, liveDur, blinkDur: CFG.blink,
+      red: !!red, enemy: !!red, help, used: false, fade: 0
+    };
+  }
+
+  function normalCount() {
+    let n = 0;
+    for (const w of G.wins) if (!w.enemy) n++;
+    return n;
+  }
+
+  function randSize() {
+    const m = Math.min(G.W, G.H);
+    if (Math.random() < 0.3) { const s = rand(0.2, 0.34) * m; return [s, s]; }
+    return [rand(0.18, 0.42) * G.W, rand(0.18, 0.42) * G.H];
+  }
+
+  // Share of the narrower window's width that two overlapping windows may cover.
+  function overlapWidthFrac(a, b) {
+    const ox = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+    const oy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    return ox > 0 && oy > 0 ? ox / Math.min(a.w, b.w) : 0;
+  }
+
+  // Sample up to 2 rounds of 120 uniform candidates; stay within reach of a
+  // live window, never exceed the overlap limits (ovLimit area /
+  // CFG.overlapWidthMax width), then prefer windows that sit somewhat close to
+  // the nearest existing window without biasing placement toward the map
+  // center. At low player health, strongly prefer spawning next to an existing
+  // window.
+  function place(ovLimit) {
+    const wins = G.wins;
+    const stable = wins.filter(w => w.phase === 'live' && w.liveDur - w.age > 1);
+    const pool = stable.length ? stable : wins.filter(w => w.phase === 'live');
+    const low = !!(G.P && G.P.hp > 0 && G.P.hp / G.P.maxHp <= 0.5);
+    const clusterW = low ? 2.0 : 0.85, noise = low ? 0.14 : 0.28;
+    for (let pass = 0; pass < 2; pass++) {
+      const good = [];
+      for (let i = 0; i < 120; i++) {
+        const [w, h] = randSize();
+        const c = { x: rand(0, G.W - w), y: rand(0, G.H - h), w, h };
+        if (pool.length && !pool.some(q => rectGap(c, q) <= WH.player.dashDistance() * CFG.reachFrac)) continue;
+        if (wins.some(q => overlapFrac(c, q) > ovLimit || overlapWidthFrac(c, q) > CFG.overlapWidthMax)) continue;
+        let nearest = Infinity;
+        for (const q of wins) { const gap = rectGap(c, q); if (gap < nearest) nearest = gap; }
+        const clusterD = isFinite(nearest) ? Math.min(1, nearest / (G.S * 8)) : 1;
+        const score = clusterW * clusterD + Math.random() * noise;
+        good.push({ c, score });
+      }
+      if (good.length) {
+        good.sort((a, b) => a.score - b.score);
+        return good[0].c;
+      }
+    }
+    return null;
+  }
+
+  function addWindow(c, red, k) {
+    let life = lerp(rand(CFG.liveStart[0], CFG.liveStart[1]), rand(CFG.liveEnd[0], CFG.liveEnd[1]), k);
+    life *= CFG.newLifeMult * G.U.life;                         // non-starting windows live 30% longer
+    const win = make(c.x, c.y, c.w, c.h, 'tele', lerp(CFG.teleStart, CFG.teleEnd, k), life, red);
+    win.blinkDur = lerp(CFG.blink, CFG.blinkEnd, k);
+    G.wins.push(win);
+    if (red) {
+      // enemies are outlined inside the window while it telegraphs, and drop in when it goes live
+      let n = Math.round(lerp(CFG.redEnemiesStart, CFG.redEnemiesEnd, k) + rand(-0.5, 0.5));
+      n = Math.max(1, Math.min(n, WH.difficulty.enemyRoom()));
+      const r = G.S * CFG.enemyScale, barH = Math.max(8, G.S * 0.45);
+      for (let i = 0; i < n; i++) {
+        G.pending.push({
+          type: WH.spawner.pickType(), t: 0, dur: win.teleDur,
+          x: rand(win.x + r * 1.5, Math.max(win.x + r * 1.5, win.x + win.w - r * 1.5)),
+          y: rand(win.y + barH + r * 1.3, Math.max(win.y + barH + r * 1.3, win.y + win.h - r * 1.5))
+        });
+      }
+    }
+    return win;
+  }
+
+  function spawnWindow() {
+    const k = WH.difficulty.ramp();
+    // Only normal windows count toward the cap; red windows are extra and
+    // never block or consume a normal slot.
+    if (normalCount() >= WH.difficulty.target()) return false;
+    const c = place(CFG.overlapMax);
+    if (!c) return false;
+    addWindow(c, false, k);
+    if (G.t > CFG.redAfter && WH.difficulty.enemyRoom() >= 1 &&
+        Math.random() < lerp(CFG.redStart, CFG.redEnd, k)) {
+      const rc = place(CFG.overlapMax);
+      if (rc) addWindow(rc, true, k);
+    }
+    return true;
+  }
+
+  // Keep the map at the normal window cap: any deficit (normal window expired
+  // or target rose) is refilled immediately instead of waiting for the next
+  // spawn tick; the faster spawn timer still drives regular attempts. Red
+  // enemy windows spawn as extras alongside refills and are never counted.
+  function updateSpawnTimer(dt, k) {
+    G.spawnT -= dt;
+    if (G.spawnT <= 0) {
+      G.spawnT = rand(lerp(CFG.spawnStart[0], CFG.spawnEnd[0], k), lerp(CFG.spawnStart[1], CFG.spawnEnd[1], k));
+      spawnWindow();                                           // no-op when already at the cap
+    }
+    const target = WH.difficulty.target();
+    for (let i = 0; i < 3 && normalCount() < target; i++) {
+      if (!spawnWindow()) break;
+    }
+  }
+
+  // A window may start blinking only if at least 2 other windows are live and
+  // the stagger interval since the last blink start has elapsed.
+  function canBlink(w) {
+    const others = G.wins.filter(o => o !== w && o.phase === 'live').length;
+    return others >= CFG.minAlive && G.t - G.lastBlink >= lerp(CFG.blinkStagger, CFG.blinkStaggerEnd, WH.difficulty.ramp());
+  }
+
+  function pointInWin(x, y, w) {
+    return x >= w.x && x <= w.x + w.w && y >= w.y && y <= w.y + w.h;
+  }
+
+  function supported() {
+    const P = G.P;
+    return G.wins.some(w => (w.phase === 'live' || w.phase === 'blink') && pointInWin(P.x, P.y, w));
+  }
+
+  // Apply helpful-window effects for the current frame. All buffs arm once on
+  // first entry: Heal/Shield trigger immediately, Freeze queues a trap, and
+  // Haste stays active for the rest of that window's lifetime (live + blink)
+  // even if the player steps off it. An activated freeze trap remains queued
+  // even if its window expires, then freezes every enemy inside its rect when
+  // the delay elapses for freezeDuration seconds.
+  function updateHelpful(dt) {
+    const P = G.P;
+    if (!P) return;
+    P.haste = false;
+    for (let i = G.traps.length - 1; i >= 0; i--) {
+      const t = G.traps[i];
+      t.t -= dt;
+      if (t.t <= 0) {
+        G.traps.splice(i, 1);
+        for (const e of G.enemies) {
+          if (pointInWin(e.x, e.y, t)) e.freezeT = Math.max(e.freezeT || 0, CFG.freezeDuration);
+        }
+      }
+    }
+    for (const w of G.wins) {
+      if (!w.help || w.phase === 'tele' || w.phase === 'dead') continue;
+      const inside = pointInWin(P.x, P.y, w);
+      if (w.help === 'haste') {
+        if (inside) w.used = true;                             // arm on first entry
+        if (w.used) P.haste = true;                            // lasts for the window's lifetime
+        continue;
+      }
+      if (!inside || w.used) continue;
+      w.used = true;
+      if (w.help === 'heal') {
+        const before = P.hp;
+        P.hp = Math.min(P.maxHp, P.hp + CFG.helpHeal);
+        if (P.hp > before) WH.fx.plusBurst(P.x, P.y);
+      } else if (w.help === 'shield') {
+        if (!P.shield) P.shield = true;                        // shields cannot stack
+      } else if (w.help === 'freeze') {
+        G.traps.push({ x: w.x, y: w.y, w: w.w, h: w.h, t: CFG.freezeDelay });
+      }
+    }
+  }
+
+  // Advance ages, fades and phase transitions; cull dead windows.
+  function update(dt) {
+    for (const w of G.wins) {
+      w.age += dt;
+      if (w.fade > 0) w.fade = Math.max(0, w.fade - dt);
+      if (w.phase === 'tele' && w.age >= w.teleDur) {
+        w.phase = 'live'; w.age = 0;
+        if (w.red) { w.red = false; w.fade = CFG.redFade; }      // enemies drop in, then the window turns normal (still an enemy window)
+      }
+      else if (w.phase === 'live' && w.age >= w.liveDur && canBlink(w)) { w.phase = 'blink'; w.age = 0; G.lastBlink = G.t; }
+      else if (w.phase === 'blink' && w.age >= w.blinkDur) { w.phase = 'dead'; }
+    }
+    G.wins = G.wins.filter(w => w.phase !== 'dead');
+  }
+
+  function drawHelpLabel(w) {
+    if (!w.help) return;
+    const label = HELP_LABELS[w.help] || w.help;
+    const barH = Math.max(8, G.S * 0.45);
+    const fs = Math.max(10, Math.min(w.w * 0.13, w.h * 0.17));
+    ctx.save();
+    ctx.font = '700 ' + fs + 'px "Space Grotesk", system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (w.phase === 'tele') {
+      ctx.globalAlpha *= 0.55 + 0.45 * Math.min(1, w.age / w.teleDur);
+      ctx.fillStyle = COL.help;
+    } else {
+      ctx.fillStyle = '#062022';
+    }
+    ctx.fillText(label, w.x + w.w / 2, w.y + barH + (w.h - barH) / 2, Math.max(8, w.w - 8));
+    ctx.restore();
+  }
+
+  function draw(w) {
+    const S = G.S;
+    if (w.phase === 'tele') {
+      const p = w.age / w.teleDur;
+      ctx.save();
+      ctx.globalAlpha = 0.4 + 0.6 * p;
+      ctx.strokeStyle = w.help ? COL.help : (w.red ? COL.red : COL.tele); ctx.lineWidth = 2;
+      ctx.setLineDash([10, 8]); ctx.lineDashOffset = -G.t * 24;
+      ctx.strokeRect(w.x + 1, w.y + 1, w.w - 2, w.h - 2);
+      drawHelpLabel(w);
+      ctx.restore();
+      return;
+    }
+    const flash = w.phase === 'blink' && Math.floor(w.age * CFG.blinkHz * 2) % 2 === 0;
+    const pop = w.phase === 'live' ? Math.min(1, w.age / 0.12) : 1;
+    const barH = Math.max(8, S * 0.45);
+    ctx.save();
+    ctx.globalAlpha = pop;
+    const helpful = !!w.help;
+    const rk = helpful ? 0 : (w.red ? 1 : w.fade / CFG.redFade); // red while spawning, then fades to normal
+    const edgeCol = helpful ? COL.helpEdge : mix(COL.edge, COL.redge, rk);
+    ctx.fillStyle = flash ? COL.flash : (helpful ? COL.help : mix(COL.win, COL.rwin, rk));
+    ctx.fillRect(w.x, w.y, w.w, w.h);
+    ctx.fillStyle = flash ? COL.flash : (helpful ? COL.helpBar : mix(COL.bar, COL.rbar, rk));
+    ctx.fillRect(w.x, w.y, w.w, barH);
+    ctx.fillStyle = edgeCol;
+    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(w.x + 9 + i * 9, w.y + barH / 2, 2, 0, TAU); ctx.fill(); }
+    ctx.strokeStyle = edgeCol; ctx.lineWidth = 1;
+    ctx.strokeRect(w.x + 0.5, w.y + 0.5, w.w - 1, w.h - 1);
+    if (w.phase === 'live') {                                    // dark-gray loading ring: full -> empty
+      const frac = Math.max(0, Math.min(1, 1 - w.age / w.liveDur));
+      if (frac > 0) {
+        const lr = Math.max(5, Math.min(S * 0.38, w.w * 0.12, w.h * 0.12));
+        const pad = Math.max(4, S * 0.22);
+        const cx = w.x + w.w - lr - pad;
+        const cy = w.y + Math.max(barH, pad) + lr + pad * 0.5;
+        ctx.save();
+        ctx.strokeStyle = helpful ? COL.helpEdge : COL.load; ctx.lineWidth = Math.max(2.5, S * 0.17);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cx, cy, lr, -Math.PI / 2, -Math.PI / 2 + TAU * frac);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    if (helpful) drawHelpLabel(w);
+    ctx.restore();
+  }
+
+  WH.windows = { make, randSize, place, spawnWindow, updateSpawnTimer, updateHelpful, update, canBlink, supported, draw };
+})();
+
+/* ===== src/enemies/enemy.js ===== */
+/* enemy.js — owns the enemy type registry WH.enemyTypes and all shared enemy
+ * mechanics: makeEnemy, per-enemy update frame, separation, pending-outline
+ * helper, spawn-in draw wrapper, hit/kill handling and dispatch to type files.
+ * Reads: WH.G { enemies, pending, P, W, H, S, t, kills }, WH.CFG, WH.util,
+ *        WH.COL, WH.dom.ctx, WH.difficulty, WH.fx, WH.xp, WH.player.
+ * Exposes: WH.enemyTypes (filled by crawler.js/shooter.js/akimbo.js/gunner.js/dasher.js/beamer.js),
+ *          WH.enemy { makeEnemy, updateEnemy, separateEnemies, drawEnemy,
+ *                     drawPending, drawPendingOutline, drawShape, killEnemy }.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH = window.WH || {};
+  const CFG = WH.CFG;
+  const G = WH.G;
+  const { rand, TAU } = WH.util;
+  const ctx = WH.dom.ctx;
+  const COL = WH.COL;
+
+  WH.enemyTypes = {};
+
+  function makeEnemy(type, x, y) {
+    const def = WH.enemyTypes[type];
+    const base = def.hp();
+    const P = G.P;
+    return {
+      type, x, y, r: G.S * CFG.enemyScale * (def.scale || 1),
+      hp: Math.round(base * WH.difficulty.hpScale(WH.difficulty.ramp())),
+      age: 0, hit: 0, ang: Math.atan2(P.y - y, P.x - x), gacc: 0,
+      strafeT: Math.random(), strafeDir: Math.random() < 0.5 ? -1 : 1, shootT: rand(0.8, 1.4),
+      burstLeft: 0, burstT: 0, burstSide: -1,
+      state: 'chase', st: 0, dcd: rand(0.8, 1.6), dvx: 0, dvy: 0, rt: 0, rdx: 0, rdy: 0,
+      aimFrom: 0, aimDelta: 0, shotN: 0,
+      slowT: 0, freezeT: 0, kvx: 0, kvy: 0, lastDashHit: 0
+    };
+  }
+
+  function updateEnemy(e, dt) {
+    const k = WH.difficulty.ramp();
+    const P = G.P, S = G.S;
+    e.age += dt;
+    e.hit = Math.max(0, e.hit - dt);
+    if (e.slowT > 0) e.slowT = Math.max(0, e.slowT - dt);
+    if (e.freezeT > 0) e.freezeT = Math.max(0, e.freezeT - dt);
+    const frozen = e.freezeT > 0;
+    const ready = e.age >= CFG.spawnCooldown;
+    const slow = (e.slowT > 0 && G.U.slow > 0)
+      ? Math.max(1 - CFG.slowMax, 1 - (CFG.slowBase + CFG.slowPerStack * (G.U.slow - 1)))
+      : 1;
+    const spd = WH.difficulty.speedScale(ready, k) * slow * (frozen ? 0 : 1);
+    const dx = P.x - e.x, dy = P.y - e.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+
+    const def = WH.enemyTypes[e.type];
+    const sx = e.x, sy = e.y;
+    def.update(e, dt, { k, ready, spd, ux, uy, d, frozen });
+    if (frozen) { e.x = sx; e.y = sy; }                      // frozen enemies cannot move at all
+
+    // Knockback impulse from a dashing player decays over a few frames.
+    if (e.kvx || e.kvy) {
+      if (frozen) { e.kvx = 0; e.kvy = 0; }
+      else {
+        e.x += e.kvx * dt; e.y += e.kvy * dt;
+        const f = Math.max(0, 1 - CFG.dashKbDecay * dt);
+        e.kvx *= f; e.kvy *= f;
+        if (Math.hypot(e.kvx, e.kvy) < S * 0.05) { e.kvx = 0; e.kvy = 0; }
+      }
+    }
+    e.x = Math.max(e.r, Math.min(G.W - e.r, e.x));
+    e.y = Math.max(e.r, Math.min(G.H - e.r, e.y));
+    const touching = d < e.r + S * 0.4;
+    e.touching = ready && touching;
+    // Contact damage is opt-in per type (dasher only while dashing; crawler always).
+    if (e.touching && def.contactHurts && def.contactHurts(e)) WH.player.hurt();
+
+    // Dash strike / knockback: each dash hits each enemy at most once.
+    if (P.dashActive && e.hp > 0 && e.lastDashHit !== P.dashN) {
+      const pdx = e.x - P.x, pdy = e.y - P.y, pd = Math.hypot(pdx, pdy);
+      if (pd < e.r + S * 0.4) {
+        e.lastDashHit = P.dashN;
+        const nux = pd > 0.001 ? pdx / pd : P.dx;
+        const nuy = pd > 0.001 ? pdy / pd : P.dy;
+        if (G.U.dashKb > 0) {
+          const push = CFG.dashKbSpeed * S * G.U.dashKb;
+          e.kvx += nux * push; e.kvy += nuy * push;
+        }
+        if (G.U.dashAtk > 0) {
+          e.hp -= CFG.dashDmg * G.U.dashAtk;
+          e.hit = 0.07;
+          WH.fx.explode(e.x, e.y, 6, 9);
+          if (e.hp <= 0) WH.enemy.killEnemy(e);
+        }
+      }
+    }
+  }
+
+  // Push overlapping enemies apart so they do not stack.
+  function separateEnemies() {
+    const enemies = G.enemies;
+    for (let i = 0; i < enemies.length; i++) for (let j = i + 1; j < enemies.length; j++) {
+      const a = enemies[i], b = enemies[j];
+      const fa = a.freezeT > 0, fb = b.freezeT > 0;
+      if (fa && fb) continue;
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = (a.r + b.r) * 0.95;
+      if (d < min) {
+        if (fa) { const push = (min - d) / d; b.x += dx * push; b.y += dy * push; }
+        else if (fb) { const push = (min - d) / d; a.x -= dx * push; a.y -= dy * push; }
+        else { const push = (min - d) / 2 / d; a.x -= dx * push; a.y -= dy * push; b.x += dx * push; b.y += dy * push; }
+      }
+    }
+  }
+
+  // Shared pending-outline frame; type files supply the shape path.
+  function drawPendingOutline(p, rotate, pathFn) {
+    const k = p.t / p.dur;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    if (rotate) ctx.rotate(Math.atan2(G.P.y - p.y, G.P.x - p.x));
+    ctx.globalAlpha = 0.4 + 0.6 * k;
+    ctx.strokeStyle = COL.red; ctx.lineWidth = 2;
+    ctx.setLineDash([6, 5]); ctx.lineDashOffset = -G.t * 20;
+    ctx.beginPath();
+    pathFn(G.S * CFG.enemyScale);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPending(p) {
+    const def = WH.enemyTypes[p.type];
+    def.drawPending(p);
+  }
+
+  // Shared body paint for hit flash / charged glow; pathFn adds commands after beginPath.
+  function drawShape(e, pathFn, charged) {
+    ctx.beginPath();
+    pathFn(e.r);
+    if (charged) {
+      ctx.shadowColor = COL.red; ctx.shadowBlur = G.S * 1.2;
+      ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = COL.red; ctx.stroke();
+    } else {
+      ctx.fillStyle = e.hit > 0 ? '#fff' : COL.red; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = COL.redEdge; ctx.stroke();
+    }
+  }
+
+  // Spawn-in drop/scale/alpha wrapper; type draw() runs inside the transformed frame.
+  function drawEnemy(e) {
+    const drop = Math.max(0, 1 - e.age / 0.2);
+    const sc = 1 + 0.6 * drop;
+    const al = Math.min(1, 0.55 + 0.45 * Math.min(1, e.age / CFG.spawnCooldown));
+    const def = WH.enemyTypes[e.type];
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    if (def.rotates) ctx.rotate(e.ang);
+    ctx.scale(sc, sc);
+    ctx.globalAlpha = al * (1 - 0.5 * drop);
+    def.draw(e);
+    ctx.restore();
+    if (e.freezeT > 0) {                                     // frozen-by-trap indicator
+      ctx.save();
+      ctx.globalAlpha = 0.7 + 0.3 * Math.min(1, e.freezeT / CFG.freezeDuration);
+      ctx.strokeStyle = COL.help; ctx.lineWidth = 2;
+      ctx.shadowColor = COL.help; ctx.shadowBlur = G.S * 0.6;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 1.15, 0, TAU); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Death: 24 red particles, a short radial flash, then kills++ and XP.
+  function killEnemy(e) {
+    WH.fx.explode(e.x, e.y, 24, 14);
+    WH.fx.flash(e.x, e.y, 0.2);
+    G.kills++;
+    WH.xp.addXp();
+  }
+
+  WH.enemy = {
+    makeEnemy, updateEnemy, separateEnemies, drawEnemy, drawPending,
+    drawPendingOutline, drawShape, killEnemy
+  };
+})();
+
+/* ===== src/enemies/crawler.js ===== */
+/* crawler.js — owns the crawler enemy ('crawler'): a slow contact grunt that
+ * moves straight at the player. Two smaller staggered circles swing front/back
+ * like dragging hands; it glows red like a charging dasher while touching the
+ * player to deal damage.
+ * Reads: WH.G { P, S }, WH.CFG, WH.util, WH.dom.ctx, WH.COL, WH.enemy helpers.
+ * Exposes: registers WH.enemyTypes.crawler.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const CFG = WH.CFG;
+  const G = WH.G;
+  const { TAU } = WH.util;
+  const ctx = WH.dom.ctx;
+  const COL = WH.COL;
+
+  function drawArm(x, y, r, touching) {
+    ctx.save();
+    if (touching) { ctx.shadowColor = COL.red; ctx.shadowBlur = G.S * 1.2; }
+    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU);
+    ctx.fillStyle = touching ? '#fff' : COL.red;
+    ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = touching ? COL.red : COL.redEdge; ctx.stroke();
+    ctx.restore();
+  }
+
+  WH.enemyTypes.crawler = {
+    hp: () => CFG.crawlerHp,
+    rotates: true,
+
+    // Crawlers are the one non-dasher contact threat.
+    contactHurts() {
+      return true;
+    },
+
+    update(e, dt, frame) {
+      const { spd, ux, uy } = frame;
+      const S = G.S;
+      e.ang = Math.atan2(uy, ux);
+      e.st += dt;
+      e.x += ux * CFG.crawlerSpeed * S * spd * dt;
+      e.y += uy * CFG.crawlerSpeed * S * spd * dt;
+    },
+
+    draw(e) {
+      const phase = e.st * TAU / CFG.crawlerStride;
+      const swing = Math.cos(phase) * e.r * CFG.crawlerArmSwing;
+      const off = e.r * CFG.crawlerArmOffset;
+      const ar = e.r * CFG.crawlerArmRadius;
+      drawArm(swing, -off, ar, e.touching);
+      drawArm(-swing, off, ar, e.touching);
+      WH.enemy.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), !!e.touching);
+    },
+
+    drawPending(p) {
+      WH.enemy.drawPendingOutline(p, false, r => ctx.arc(0, 0, r, 0, TAU));
+    }
+  };
+})();
+
+/* ===== src/enemies/shooter.js ===== */
+/* shooter.js — owns the shooter enemy ('shooter'): moves straight toward the
+ * player, stops once inside its 35%-increased range, never strafes, and only
+ * fires aimed bullets from its gun barrel while the player is in range at a
+ * base cadence of 1 shot per 1.5s (+50% attack speed inside close range).
+ * Reads: WH.G { P, S }, WH.CFG, WH.util, WH.dom.ctx, WH.COL, WH.projectiles,
+ *        WH.difficulty.cooldownScale, WH.enemy helpers.
+ * Exposes: registers WH.enemyTypes.shooter.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const CFG = WH.CFG;
+  const G = WH.G;
+  const { rand, TAU } = WH.util;
+  const ctx = WH.dom.ctx;
+  const COL = WH.COL;
+
+  // Small rectangle protruding from the body in the attack direction.
+  function drawGun(e) {
+    const r = e.r, gw = r * 0.95, gh = r * 0.4, gx = r * 0.55;
+    ctx.save();
+    ctx.rotate(e.ang);
+    ctx.fillStyle = COL.red; ctx.strokeStyle = COL.redEdge; ctx.lineWidth = 2;
+    ctx.fillRect(gx, -gh / 2, gw, gh);
+    ctx.strokeRect(gx, -gh / 2, gw, gh);
+    ctx.restore();
+  }
+
+  WH.enemyTypes.shooter = {
+    hp: () => CFG.shooterHp,
+    rotates: false,
+
+    update(e, dt, frame) {
+      const { k, ready, spd, ux, uy, d } = frame;
+      const S = G.S, range = CFG.shooterRange * S;
+      e.ang = Math.atan2(uy, ux);
+      if (d > range) {                                          // close in, then stop at range
+        e.x += ux * CFG.shooterSpeed * S * spd * dt;
+        e.y += uy * CFG.shooterSpeed * S * spd * dt;
+      }
+      if (ready && d <= range) {
+        e.shootT -= dt;
+        if (e.shootT <= 0) {
+          WH.projectiles.spawnEnemyShot(e, ux, uy);
+          let interval = rand(CFG.shooterShootEvery[0], CFG.shooterShootEvery[1]) *
+            WH.difficulty.cooldownScale(k);                     // base: 1 shot per 1.5s
+          if (d < CFG.shooterCloseRange * S) interval /= CFG.shooterCloseRate; // +50% inside close range
+          e.shootT = interval;
+        }
+      }
+    },
+
+    draw(e) {
+      drawGun(e);
+      WH.enemy.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), false);
+    },
+
+    drawPending(p) {
+      WH.enemy.drawPendingOutline(p, false, r => ctx.arc(0, 0, r, 0, TAU));
+    }
+  };
+})();
+
+/* ===== src/enemies/akimbo.js ===== */
+/* akimbo.js — owns the akimbo enemy ('akimbo'): a shooter variant with two
+ * short side-by-side gun rectangles. It strafes and keeps range, firing 2-shot
+ * bursts 0.3s apart (alternating barrels) every 2.5s. Inside strafing range it
+ * fires 4-shot bursts every 1.5s. Draw + pending outline.
+ * Reads: WH.G { P, S }, WH.CFG, WH.util, WH.dom.ctx, WH.COL, WH.projectiles,
+ *        WH.difficulty.cooldownScale, WH.enemy helpers.
+ * Exposes: registers WH.enemyTypes.akimbo.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const CFG = WH.CFG;
+  const G = WH.G;
+  const { TAU } = WH.util;
+  const ctx = WH.dom.ctx;
+  const COL = WH.COL;
+
+  function drawGuns(e) {
+    const r = e.r, gw = r * CFG.akimboGunLen, gh = r * CFG.akimboGunW;
+    const gx = r * CFG.akimboGunGx, off = r * CFG.akimboGunOffset;
+    ctx.save();
+    ctx.rotate(e.ang);
+    ctx.fillStyle = COL.red; ctx.strokeStyle = COL.redEdge; ctx.lineWidth = 2;
+    for (const s of [-1, 1]) {
+      const y = s * off - gh / 2;
+      ctx.fillRect(gx, y, gw, gh);
+      ctx.strokeRect(gx, y, gw, gh);
+    }
+    ctx.restore();
+  }
+
+  WH.enemyTypes.akimbo = {
+    hp: () => CFG.akimboHp,
+    rotates: false,
+
+    update(e, dt, frame) {
+      const { k, ready, spd, ux, uy, d } = frame;
+      const S = G.S, range = CFG.akimboRange * S, strafeRange = CFG.akimboStrafeRange * S;
+      e.ang = Math.atan2(uy, ux);
+
+      // Strafe + approach to keep range (faster/more frequent strafing up close).
+      const q = 1 - Math.min(1, d / range);                     // 0 far away, 1 point blank
+      e.strafeT += dt * (1 + CFG.closeStrafeRate * q);
+      if (e.strafeT >= 1) { e.strafeT -= 1; e.strafeDir = Math.random() < 0.5 ? -1 : 1; }
+      const env = Math.sin(Math.PI * e.strafeT);
+      const ss = CFG.strafeSpeed * (1 + CFG.closeStrafeSpeed * q) * S;
+      let vx = -uy * e.strafeDir * ss * env;
+      let vy = ux * e.strafeDir * ss * env;
+      if (d > range * 0.8) { vx += ux * CFG.akimboSpeed * S; vy += uy * CFG.akimboSpeed * S; }
+      e.x += vx * spd * dt; e.y += vy * spd * dt;
+
+      // Continue the current burst: 0.3s between bullets, alternating barrels.
+      if (ready && e.burstLeft > 0) {
+        e.burstT -= dt;
+        if (e.burstT <= 0) {
+          WH.projectiles.spawnAkimboShot(e, ux, uy, e.burstSide);
+          e.burstSide = -e.burstSide;
+          e.burstLeft--;
+          e.burstT += CFG.akimboBurstGap;
+        }
+      }
+
+      if (ready && d <= range) {
+        e.shootT -= dt;
+        if (e.shootT <= 0 && e.burstLeft <= 0) {
+          const close = d <= strafeRange;                        // within strafing range
+          const burst = close ? CFG.akimboCloseBurst : CFG.akimboBurst;
+          const every = (close ? CFG.akimboCloseEvery : CFG.akimboEvery) *
+            WH.difficulty.cooldownScale(k);
+          e.shootT = every;
+          e.burstSide = -1;
+          WH.projectiles.spawnAkimboShot(e, ux, uy, e.burstSide); // first bullet of the burst
+          e.burstSide = 1;
+          e.burstLeft = burst - 1;
+          e.burstT = CFG.akimboBurstGap;
+        }
+      }
+    },
+
+    draw(e) {
+      drawGuns(e);
+      WH.enemy.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), false);
+    },
+
+    drawPending(p) {
+      WH.enemy.drawPendingOutline(p, false, r => ctx.arc(0, 0, r, 0, TAU));
+    }
+  };
+})();
+
+/* ===== src/enemies/gunner.js ===== */
+/* gunner.js — owns the Gunner miniboss ('gunner'): a 1.5x-size red minigun
+ * variant (half the old 3x size) that slowly drifts while preferring the map
+ * center. Every attack it rotates to a random direction over 1s while a
+ * 2s holographic 45-degree telegraph shows a full-length 15%-opacity cone and
+ * a 50%-opacity cone expanding to match it. It then fires for 3s (23
+ * 30%-larger oval, 3x-speed bullets every 0.2/1.5s inside the 45-degree arc).
+ * Draw/pending/overlay.
+ * Reads: WH.G { P, W, H, S }, WH.CFG, WH.util, WH.dom.ctx, WH.COL,
+ *        WH.projectiles, WH.enemy helpers.
+ * Exposes: registers WH.enemyTypes.gunner (with drawBeam telegraph hook).
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const CFG = WH.CFG;
+  const G = WH.G;
+  const { TAU, wrap } = WH.util;
+  const ctx = WH.dom.ctx;
+  const COL = WH.COL;
+
+  function beginAim(e) {
+    e.state = 'aim'; e.st = 0;
+    e.aimFrom = e.ang;
+    e.aimDelta = wrap(Math.random() * TAU - e.ang);
+  }
+
+  // Filled 45-degree holographic sector centered on the +x aiming direction.
+  function drawSector(radius, alpha) {
+    if (radius <= 0) return;
+    const half = CFG.gunnerArcDeg * Math.PI / 360;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = COL.red; ctx.strokeStyle = COL.red;
+    ctx.lineWidth = Math.max(2, G.S * 0.07);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, radius, -half, half);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Static max-length 15% cone + growing 50% cone that catches up over 2s.
+  function drawTelegraph(e) {
+    const maxLen = CFG.gunnerArcLen * G.S;
+    const p = Math.max(0, Math.min(1, e.st / CFG.gunnerTele));
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.rotate(e.ang);
+    drawSector(maxLen, 0.15);
+    drawSector(maxLen * p, 0.50);
+    ctx.restore();
+  }
+
+  // Red monochrome minigun: three parallel same-length rectangle barrels
+  // sticking out of the body circle, a very thick muzzle block spanning all
+  // three at the end, a thin mid clamp as wide as a barrel, and a slightly
+  // thicker base clamp between the barrels and the circle.
+  function drawGun(e) {
+    const r = e.r;
+    const body = e.hit > 0 ? '#fff' : COL.red;
+    const edge = e.hit > 0 ? COL.red : COL.redEdge;
+    const lw = Math.max(2, r * 0.05);
+    const bh = r * 0.13, gap = r * 0.12;                      // barrel thickness / spacing
+    const span = bh * 3 + gap * 2;                            // combined height of the 3 barrels
+    const x0 = r * 0.8, x1 = r * 2.5;                         // root inside circle -> muzzle
+    const midX = (x0 + x1) / 2;
+    ctx.save();
+    ctx.lineWidth = lw; ctx.strokeStyle = edge; ctx.fillStyle = body;
+    const rect = (x, y, w, h) => { ctx.beginPath(); ctx.rect(x, y, w, h); ctx.fill(); ctx.stroke(); };
+    for (let i = -1; i <= 1; i++) {                           // 3 equal-length barrels
+      rect(x0, i * (bh + gap) - bh / 2, x1 - x0, bh);
+    }
+    rect(r * 1.02, -span / 2 - r * 0.03, r * 0.18, span + r * 0.06);  // slightly thicker base clamp
+    rect(midX - bh / 2, -span / 2, bh, span);                        // thin mid clamp (barrel width)
+    const ew = r * 0.30;
+    rect(x1 - ew / 2, -span / 2 - r * 0.08, ew, span + r * 0.16);    // very thick muzzle block
+    ctx.restore();
+  }
+
+  WH.enemyTypes.gunner = {
+    hp: () => CFG.gunnerHp,
+    scale: CFG.gunnerScale,
+    rotates: true,
+
+    update(e, dt, frame) {
+      const { ready, spd, ux, uy } = frame;
+      const S = G.S;
+      const cx = G.W / 2, cy = G.H / 2, centerR = CFG.gunnerCenterRadius * S;
+      const ox = e.x - cx, oy = e.y - cy, od = Math.hypot(ox, oy) || 1;
+      const step = CFG.gunnerSpeed * S * spd * dt;
+
+      // Return to the center zone if pushed out; inside it, drift slowly
+      // toward the player but stop at the zone boundary.
+      if (od > centerR) {
+        e.x -= (ox / od) * step; e.y -= (oy / od) * step;
+      } else {
+        const nx = e.x + ux * step, ny = e.y + uy * step;
+        if (Math.hypot(nx - cx, ny - cy) <= centerR) { e.x = nx; e.y = ny; }
+      }
+
+      if (e.state === 'chase') {
+        e.dcd -= dt;
+        if (ready && e.dcd <= 0) beginAim(e);
+      } else if (e.state === 'aim') {
+        e.st += dt;
+        const p = Math.min(1, e.st / CFG.gunnerTurn);           // rotate during the first second
+        e.ang = wrap(e.aimFrom + e.aimDelta * p);
+        if (e.st >= CFG.gunnerTele) {
+          e.state = 'fire'; e.st = 0; e.shootT = 0; e.shotN = 0;
+        }
+      } else if (e.state === 'fire') {
+        e.st += dt;
+        e.shootT -= dt;
+        const half = CFG.gunnerArcDeg * Math.PI / 360;
+        while (e.shootT <= 0 && e.shotN < CFG.gunnerShots) {
+          const a = e.ang + (Math.random() * 2 - 1) * half;
+          WH.projectiles.spawnGunnerShot(e, a);
+          e.shotN++;
+          e.shootT += CFG.gunnerShotEvery;
+        }
+        if (e.st >= CFG.gunnerFireTime) beginAim(e);
+      }
+    },
+
+    draw(e) {
+      drawGun(e);
+      WH.enemy.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), false);
+    },
+
+    drawPending(p) {
+      const r = G.S * CFG.enemyScale * CFG.gunnerScale;
+      WH.enemy.drawPendingOutline(p, false, () => ctx.arc(0, 0, r, 0, TAU));
+    },
+
+    // World-space overlay pass (same hook as beamer beams).
+    drawBeam(e) {
+      if (e.state === 'aim') drawTelegraph(e);
+    }
+  };
+})();
+
+/* ===== src/enemies/dasher.js ===== */
+/* dasher.js — owns the dasher enemy ('dasher'): chases,
+ * telegraphs a stationary charge with inward red particles and a dashed
+ * attack arrow, dashes with spaced afterimages, recovers and cools down.
+ * Only its dashing state deals contact damage.
+ * Reads: WH.G { P, S, fx, ghosts }, WH.CFG, WH.util, WH.dom.ctx, WH.COL,
+ *        WH.fx, WH.difficulty.cooldownScale, WH.enemy helpers.
+ * Exposes: registers WH.enemyTypes.dasher.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const CFG = WH.CFG;
+  const G = WH.G;
+  const { rand, TAU } = WH.util;
+  const ctx = WH.dom.ctx;
+  const COL = WH.COL;
+
+  function dasherPath(r) {
+    ctx.moveTo(r * 1.1, 0); ctx.lineTo(-r * 0.65, -r * 0.95); ctx.lineTo(-r * 0.65, r * 0.95); ctx.closePath();
+  }
+
+  // Dashed attack line that grows from 0 to the full dash distance during charge.
+  function drawChargeArrow(e) {
+    const p = Math.min(1, e.st / CFG.chargeTime);
+    const maxLen = CFG.dasherDashSpeed * CFG.dasherDashTime * G.S;
+    const start = e.r, end = start + maxLen * p;
+    if (end <= start) return;
+    const head = Math.min(G.S * 0.9, (end - start) * 0.35 + G.S * 0.25);
+    ctx.save();
+    ctx.globalAlpha *= 0.35 + 0.65 * p;
+    ctx.strokeStyle = COL.red; ctx.lineWidth = 2.5;
+    ctx.setLineDash([G.S * 0.55, G.S * 0.4]);
+    ctx.beginPath(); ctx.moveTo(start, 0); ctx.lineTo(end, 0); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(end, 0); ctx.lineTo(end - head, -head * 0.55);
+    ctx.moveTo(end, 0); ctx.lineTo(end - head, head * 0.55);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  WH.enemyTypes.dasher = {
+    hp: () => CFG.dasherHp,
+    rotates: true,
+
+    // Contact hurts only during the glowing dash.
+    contactHurts(e) {
+      return e.state === 'dash';
+    },
+
+    update(e, dt, frame) {
+      const { k, ready, spd, ux, uy, d, frozen } = frame;
+      const S = G.S;
+      if (e.state === 'chase') {
+        e.ang = Math.atan2(uy, ux);
+        e.x += ux * CFG.dasherSpeed * S * spd * dt; e.y += uy * CFG.dasherSpeed * S * spd * dt;
+        e.dcd -= dt;
+        if (ready && e.dcd <= 0 && d <= CFG.dasherRange * S) { e.state = 'charge'; e.st = 0; }
+      } else if (e.state === 'charge') {
+        e.st += dt;
+        e.ang = Math.atan2(uy, ux);
+        for (let i = 0; i < 2; i++) {                            // red particles stream in toward the dasher
+          const a = Math.random() * TAU, R = S * rand(2.4, 3.6), l = 0.3;
+          G.fx.push({ k: 'dot', x: e.x + Math.cos(a) * R, y: e.y + Math.sin(a) * R, vx: -Math.cos(a) * R / l, vy: -Math.sin(a) * R / l, l, l0: l, s: S * rand(0.07, 0.14), drag: 0 });
+        }
+        if (e.st >= CFG.chargeTime) {
+          e.state = 'dash'; e.st = 0; e.gacc = S * CFG.tGhost;
+          e.dvx = ux * CFG.dasherDashSpeed * S; e.dvy = uy * CFG.dasherDashSpeed * S;
+          e.ang = Math.atan2(uy, ux);
+        }
+      } else if (e.state === 'dash') {
+        e.st += dt;
+        if (!frozen) {
+          const ox = e.x, oy = e.y;
+          e.x += e.dvx * dt; e.y += e.dvy * dt;
+          WH.fx.emitGhosts(e, ox, oy, e.x, e.y, S * CFG.tGhost, (x, y) => G.ghosts.push({ k: 'd', x, y, a: e.ang, l: CFG.ghostLife, l0: CFG.ghostLife }));
+        }
+        if (e.st >= CFG.dasherDashTime) { e.state = 'recover'; e.st = 0; }
+      } else {
+        e.st += dt;
+        if (e.st >= CFG.recover) {
+          e.state = 'chase';
+          e.dcd = rand(CFG.dasherDashCdRange[0], CFG.dasherDashCdRange[1]) * WH.difficulty.cooldownScale(k);
+        }
+      }
+    },
+
+    draw(e) {
+      if (e.state === 'charge') drawChargeArrow(e);
+      const charged = e.state === 'charge' || e.state === 'dash';
+      WH.enemy.drawShape(e, dasherPath, charged);
+    },
+
+    drawPending(p) {
+      WH.enemy.drawPendingOutline(p, true, dasherPath);
+    }
+  };
+})();
+
+/* ===== src/enemies/beamer.js ===== */
+/* beamer.js — owns the beamer enemy ('beamer'): creeps in,
+ * freezes/tracks its aim while telegraphing a map-wide beam, fires, recoils
+ * half a side length, recovers and cools down; includes aim-rect/front-glow/
+ * beam drawing and pending outline.
+ * Reads: WH.G { P, W, H, S, fx, t, mode }, WH.CFG, WH.util, WH.dom.ctx, WH.COL,
+ *        WH.player.hurt, WH.fx.explode, WH.enemy helpers.
+ * Exposes: registers WH.enemyTypes.beamer (with optional drawBeam hook).
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const CFG = WH.CFG;
+  const G = WH.G;
+  const { rand, wrap } = WH.util;
+  const ctx = WH.dom.ctx;
+  const COL = WH.COL;
+
+  function beamerPath(r) {
+    ctx.rect(-r * 0.85, -r * 0.85, r * 1.7, r * 1.7);
+  }
+
+  // Aim telegraph drawn in the beamer's rotated/scaled frame.
+  function drawAimRect(e) {
+    const half = e.r * 0.85, p = e.st / CFG.aimTime, L = Math.hypot(G.W, G.H);
+    ctx.save();
+    ctx.globalAlpha *= 0.4 + 0.6 * p;
+    ctx.strokeStyle = COL.red; ctx.lineWidth = 2;
+    ctx.setLineDash([12, 9]); ctx.lineDashOffset = -G.t * 40;
+    ctx.strokeRect(half, -half, L, half * 2);
+    ctx.restore();
+  }
+
+  function drawFrontGlow(e) {
+    const half = e.r * 0.85, p = e.state === 'aim' ? e.st / CFG.aimTime : 1;
+    ctx.save();
+    ctx.shadowColor = COL.red; ctx.shadowBlur = G.S * (0.6 + 1.4 * p);
+    ctx.strokeStyle = '#ff5a62'; ctx.lineWidth = 2 + 4 * p;
+    ctx.beginPath(); ctx.moveTo(half, -half); ctx.lineTo(half, half); ctx.stroke(); ctx.stroke();
+    ctx.restore();
+  }
+
+  // Beam is drawn in its own translate/rotate frame; fades out over the last 15%.
+  function drawBeam(e) {
+    if (e.state !== 'fire') return;
+    const half = e.r * 0.85, sw = half * 2, L = Math.hypot(G.W, G.H);
+    const k = e.st / CFG.beamTime, fade = k > 0.85 ? (1 - k) / 0.15 : 1;
+    ctx.save();
+    ctx.translate(e.x, e.y); ctx.rotate(e.ang);
+    ctx.globalAlpha = Math.max(0, fade) * (0.88 + 0.12 * Math.sin(e.st * 70));
+    ctx.shadowColor = COL.red; ctx.shadowBlur = G.S * 1.6;
+    ctx.fillStyle = 'rgba(255,59,68,0.85)';
+    ctx.fillRect(half, -sw / 2, L, sw);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(255,225,225,0.92)';
+    ctx.fillRect(half, -sw * 0.2, L, sw * 0.4);
+    ctx.restore();
+  }
+
+  WH.enemyTypes.beamer = {
+    hp: () => CFG.beamerHp,
+    rotates: true,
+
+    update(e, dt, frame) {
+      const { k, ready, spd, ux, uy, d, frozen } = frame;
+      const S = G.S, P = G.P;
+      const half = e.r * 0.85, sw = half * 2, L = Math.hypot(G.W, G.H);
+      if (e.rt > 0) {
+        if (!frozen) { e.x += e.rdx * dt; e.y += e.rdy * dt; }
+        e.rt -= dt;
+      }
+      if (e.state === 'chase') {
+        e.ang += wrap(Math.atan2(uy, ux) - e.ang) * Math.min(1, dt * 6);
+        if (d > CFG.beamerKeep * S) { e.x += ux * CFG.beamerSpeed * S * spd * dt; e.y += uy * CFG.beamerSpeed * S * spd * dt; }
+        e.dcd -= dt;
+        if (ready && e.dcd <= 0) { e.state = 'aim'; e.st = 0; }
+      } else if (e.state === 'aim') {
+        e.st += dt;
+        if (e.st < CFG.aimTime - CFG.aimLock) e.ang += wrap(Math.atan2(uy, ux) - e.ang) * Math.min(1, dt * 6);
+        const dx = Math.cos(e.ang), dy = Math.sin(e.ang), p = e.st / CFG.aimTime;
+        const ox = e.x + dx * half, oy = e.y + dy * half;
+        const n = 1 + Math.floor(p * 3);
+        for (let i = 0; i < n; i++) {                              // glowing particles flow into the firing face
+          const a = rand(S * 1.5, S * 5), side = rand(-1, 1) * sw * 0.8, l = 0.3;
+          const sx = ox + dx * a - dy * side, sy = oy + dy * a + dx * side;
+          G.fx.push({ k: 'dot', x: sx, y: sy, vx: (ox - sx) / l, vy: (oy - sy) / l, l, l0: l, s: S * rand(0.07, 0.15), drag: 0 });
+        }
+        if (e.st >= CFG.aimTime) {
+          e.state = 'fire'; e.st = 0;
+          e.rt = 0.12; e.rdx = -dx * (0.5 * sw) / 0.12; e.rdy = -dy * (0.5 * sw) / 0.12;   // recoil half its width
+        }
+      } else if (e.state === 'fire') {
+        e.st += dt;
+        const dx = Math.cos(e.ang), dy = Math.sin(e.ang);
+        const rx = P.x - (e.x + dx * half), ry = P.y - (e.y + dy * half);
+        const along = rx * dx + ry * dy, perp = -rx * dy + ry * dx;
+        if (along > -half && along < L && Math.abs(perp) < half + S * 0.3 && !P.dashActive && P.inv <= 0 && G.mode === 'play') {
+          WH.player.hurt();                                      // a hit destroys the beam
+          WH.fx.explode(P.x, P.y, 10, 8);
+          e.state = 'recover'; e.st = 0;
+        } else if (e.st >= CFG.beamTime) { e.state = 'recover'; e.st = 0; }
+      } else {
+        e.st += dt;
+        if (e.st >= CFG.beamerRecover) { e.state = 'chase'; e.dcd = rand(CFG.beamerCdRange[0], CFG.beamerCdRange[1]) * (1 - 0.3 * k); }
+      }
+    },
+
+    draw(e) {
+      if (e.state === 'aim') drawAimRect(e);
+      WH.enemy.drawShape(e, beamerPath, false);
+      if (e.state === 'aim' || e.state === 'fire') drawFrontGlow(e);
+    },
+
+    drawPending(p) {
+      WH.enemy.drawPendingOutline(p, true, beamerPath);
+    },
+
+    drawBeam
+  };
+})();
+
+/* ===== src/systems/difficulty.js ===== */
+/* difficulty.js — owns ramp(), window target count, enemy cap/room and the
+ * scaling multipliers derived from ramp.
+ * Reads: WH.G { t, enemies, pending }, WH.CFG, WH.util.
+ * Exposes: WH.difficulty { ramp, target, enemyCap, enemyRoom, hpScale, speedScale, cooldownScale }.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const CFG = WH.CFG;
+  const G = WH.G;
+  const { lerp } = WH.util;
+
+  // 0 -> 1 over CFG.rampSeconds; everything that scales peaks at 1.
+  function ramp() {
+    return Math.min(1, G.t / CFG.rampSeconds);
+  }
+
+  // Target maximum number of normal windows: starts high and ramps down
+  // (wobbles 6-8 once fully ramped). Red enemy windows are extra and excluded.
+  function target() {
+    const k = ramp();
+    let n = lerp(CFG.startTarget, CFG.endTarget, k);
+    if (k >= 1) n += Math.sin(G.t * 0.07);
+    return Math.max(6, Math.round(n));
+  }
+
+  function enemyCap() {
+    return Math.round(lerp(CFG.capStart, CFG.capEnd, ramp()));
+  }
+
+  function enemyRoom() {
+    return enemyCap() - G.enemies.length - G.pending.length;
+  }
+
+  // Shared enemy scaling: HP, movement speed and fire/charge cooldown factors.
+  function hpScale(k) {
+    return 1 + CFG.hpGain * k;
+  }
+
+  function speedScale(ready, k) {
+    return (ready ? 1 : CFG.spawnSlow) * (1 + CFG.speedGain * k);
+  }
+
+  function cooldownScale(k) {
+    return 1 - CFG.shootGain * k;
+  }
+
+  WH.difficulty = { ramp, target, enemyCap, enemyRoom, hpScale, speedScale, cooldownScale };
+})();
+
+/* ===== src/systems/spawner.js ===== */
+/* spawner.js — owns enemy type picking, screen-edge pending spawns, the edge
+ * spawn timer, the 2-minute Gunner miniboss timer and pending -> live enemy
+ * conversion.
+ * Reads: WH.G { enemies, pending, t, edgeT, gunnerT, W, H, S, P }, WH.CFG,
+ *        WH.util, WH.difficulty.enemyRoom, WH.enemy.makeEnemy.
+ * Exposes: WH.spawner { pickType, edgeSpawn, spawnGunner, update }.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const CFG = WH.CFG;
+  const G = WH.G;
+  const { rand, lerp } = WH.util;
+
+  // Level-based picker. L1 crawlers only; L2 adds 35% dashers; L3 adds 25%
+  // shooters; L4 adds 15% beamers (capped at beamerMax alive or pending) and
+  // 15% akimbo, with the remaining L4 odds going to shooter/dasher/crawler.
+  function pickType() {
+    const lvl = G.lvl;
+    if (lvl <= 1) return 'crawler';
+    let r = Math.random();
+    if (lvl >= 4) {
+      const beamers = G.enemies.filter(e => e.type === 'beamer').length +
+        G.pending.filter(p => p.type === 'beamer').length;
+      if (beamers < CFG.beamerMax) {
+        if (r < CFG.spawnBeamerChance) return 'beamer';
+        r -= CFG.spawnBeamerChance;
+      }
+      if (r < CFG.spawnAkimboChance) return 'akimbo';
+      r -= CFG.spawnAkimboChance;
+      if (r < CFG.spawnShooterChance) return 'shooter';
+      r -= CFG.spawnShooterChance;
+      if (r < CFG.spawnDasherChance) return 'dasher';
+      return 'crawler';
+    }
+    if (lvl >= 3) {
+      if (r < CFG.spawnShooterChance) return 'shooter';
+      if (r < CFG.spawnShooterChance + CFG.spawnDasherChance) return 'dasher';
+      return 'crawler';
+    }
+    return r < CFG.spawnDasherChance ? 'dasher' : 'crawler';
+  }
+
+  // Add a pending enemy at a random screen edge, at least 10 S from the player.
+  function edgeSpawn() {
+    if (WH.difficulty.enemyRoom() < 1) return;
+    const S = G.S, P = G.P;
+    const r = S * CFG.enemyScale, m = r * 1.6;
+    let x = 0, y = 0;
+    for (let i = 0; i < 10; i++) {
+      const side = (Math.random() * 4) | 0;
+      if (side === 0) { x = rand(m, G.W - m); y = m; }
+      else if (side === 1) { x = G.W - m; y = rand(m, G.H - m); }
+      else if (side === 2) { x = rand(m, G.W - m); y = G.H - m; }
+      else { x = m; y = rand(m, G.H - m); }
+      if (Math.hypot(x - P.x, y - P.y) > S * 10) break;
+    }
+    G.pending.push({ type: pickType(), t: 0, dur: CFG.edgeTele, x, y });
+  }
+
+  // Miniboss spawn: near the map center with a small jitter, telegraphed like
+  // an edge spawn. It ignores the regular enemy cap.
+  function spawnGunner() {
+    const S = G.S, j = CFG.gunnerSpawnJitter * S;
+    G.pending.push({
+      type: 'gunner', t: 0, dur: CFG.edgeTele,
+      x: G.W / 2 + rand(-j, j), y: G.H / 2 + rand(-j, j)
+    });
+  }
+
+  // Per-frame enemy spawn step: edge timer, miniboss timer, pending age,
+  // pending -> enemies.
+  function update(dt, k) {
+    G.edgeT -= dt;
+    if (G.edgeT <= 0) { edgeSpawn(); G.edgeT = lerp(CFG.edgeStart, CFG.edgeEnd, k) * rand(0.8, 1.2); }
+    G.gunnerT -= dt;
+    if (G.gunnerT <= 0) { spawnGunner(); G.gunnerT += CFG.gunnerEvery; }
+    for (const p of G.pending) p.t += dt;
+    for (const p of G.pending) if (p.t >= p.dur) G.enemies.push(WH.enemy.makeEnemy(p.type, p.x, p.y));
+    G.pending = G.pending.filter(p => p.t < p.dur);
+  }
+
+  WH.spawner = { pickType, edgeSpawn, spawnGunner, update };
+})();
+
+/* ===== src/systems/xp.js ===== */
+/* xp.js — owns XP/level progression, the upgrade pool (data entries), the
+ * level-up queue, random card options, picking and overlay DOM rendering.
+ * Reads: WH.G { xp, need, lvl, picks, mode, options, U, wins, P }, WH.CFG,
+ *        WH.util.shuffle, WH.dom { lv, lvCards, stage }, WH.hud.setHint.
+ * Exposes: WH.xp { UPGRADES, addXp, openLevelUp, choose, hideOverlay }.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const CFG = WH.CFG;
+  const G = WH.G;
+  const { shuffle } = WH.util;
+  const dom = WH.dom;
+
+  const UPGRADES = [
+    { id: 'fire',  name: 'Rapid fire',      desc: '+20% fire rate',               apply() { G.U.fire *= 1.2; } },
+    { id: 'dmg',   name: 'Heavy rounds',    desc: '+1 bullet damage',             apply() { G.U.dmg = (G.U.dmg || 1) + 1; } },
+    { id: 'cd',    name: 'Quick dash',      desc: '-15% dash cooldown',           apply() { G.U.cd *= 0.85; } },
+    { id: 'speed', name: 'Window sprint',   desc: '+12% speed on windows',        apply() { G.U.speed *= 1.12; } },
+    { id: 'dash',  name: 'Long dash',       desc: '+15% dash distance',           apply() { G.U.dash *= 1.15; } },
+    { id: 'life',  name: 'Sturdy windows',  desc: '+25% gray-window lifetime',
+      apply() { G.U.life *= 1.25; for (const w of G.wins) if (w.phase !== 'blink') w.liveDur *= 1.25; } },
+    { id: 'hp',    name: 'Extra health',    desc: '+2 max HP and heal 1',
+      apply() { G.P.maxHp += 2; G.P.hp = Math.min(G.P.maxHp, G.P.hp + 1); } },
+    { id: 'dashAtk', name: 'Dash strike',   desc: 'Dashing through enemies deals 1 damage (stacks +1)',
+      apply() { G.U.dashAtk = (G.U.dashAtk || 0) + 1; } },
+    { id: 'dashKb', name: 'Dash knockback', desc: 'Dashing contact knocks enemies back (stacks stronger)',
+      apply() { G.U.dashKb = (G.U.dashKb || 0) + 1; } },
+    { id: 'slow',  name: 'Slowing rounds',  desc: 'Bullets slow enemies by 30% for 2.5s (stacks stronger)',
+      apply() { G.U.slow = (G.U.slow || 0) + 1; } },
+    { id: 'regen', name: 'Regeneration',    desc: 'Heal 1 HP every 8s (stacks shorten interval)',
+      apply() { G.U.regen = (G.U.regen || 0) + 1; if (G.P) G.P.regenT = WH.player.regenInterval(); } }
+  ];
+
+  function addXp() {
+    G.xp++;
+    while (G.xp >= G.need) { G.xp -= G.need; G.lvl++; G.need += CFG.killsPerLevel; G.picks++; }
+    if (G.picks > 0 && G.mode === 'play') openLevelUp();
+  }
+
+  function openLevelUp() {
+    G.mode = 'levelup';
+    G.options = shuffle(UPGRADES.slice()).slice(0, CFG.upgradeChoices);
+    dom.lvCards.innerHTML = G.options.map((u, i) =>
+      '<button class="card" data-i="' + i + '"><div class="k">' + (i + 1) + '</div><div class="nm">' + u.name +
+      '</div><div class="ds">' + u.desc + '</div>' +
+      (G.U.n[u.id] ? '<div class="ow">Owned x' + G.U.n[u.id] + '</div>' : '') + '</button>').join('');
+    dom.lv.hidden = false;
+    WH.hud.setHint();
+  }
+
+  function choose(i) {
+    const u = G.options[i];
+    if (!u) return;
+    u.apply();
+    G.U.n[u.id] = (G.U.n[u.id] || 0) + 1;
+    G.picks--;
+    if (G.picks > 0) openLevelUp();
+    else { dom.lv.hidden = true; G.mode = 'play'; WH.hud.setHint(); dom.stage.focus(); }
+  }
+
+  function hideOverlay() {
+    dom.lv.hidden = true;
+  }
+
+  WH.xp = { UPGRADES, addXp, openLevelUp, choose, hideOverlay };
+})();
+
+/* ===== src/systems/fx.js ===== */
+/* fx.js — owns particles, radial flashes, afterimage spacing (emitGhosts),
+ * screen-shake decay and the drawing of ghosts/particles/flashes.
+ * Reads: WH.G { fx, ghosts, shake, t }, WH.CFG, WH.util, WH.COL, WH.dom.ctx.
+ * Exposes: WH.fx { explode, flash, plusBurst, emitGhosts, setShake, update, drawGhosts, draw }.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const CFG = WH.CFG;
+  const G = WH.G;
+  const { rand, TAU } = WH.util;
+  const ctx = WH.dom.ctx;
+  const COL = WH.COL;
+
+  // Burst of n particles moving outward at up to `speed` S/s (optional colour).
+  function explode(x, y, n, speed, color) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU, sp = rand(0.25, 1) * speed * G.S;
+      const l = rand(0.35, 0.8);
+      G.fx.push({ k: 'dot', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, l, l0: l, s: rand(0.08, 0.2) * G.S, drag: 2.5, c: color });
+    }
+  }
+
+  // Short red radial flash at (x, y).
+  function flash(x, y, life) {
+    G.fx.push({ k: 'flash', x, y, l: life, l0: life });
+  }
+
+  // Burst of green plus-sign particles (regen heal feedback).
+  function plusBurst(x, y) {
+    const S = G.S;
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * TAU, sp = rand(0.7, 2.2) * S;
+      const l = rand(0.5, 0.9);
+      G.fx.push({
+        k: 'plus', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        l, l0: l, s: rand(0.12, 0.22) * S, drag: 2.0, c: COL.heal
+      });
+    }
+  }
+
+  // Drops a fixed-spacing echo along a movement segment, instead of a continuous smear.
+  function emitGhosts(o, x0, y0, x1, y1, spacing, make) {
+    const d = Math.hypot(x1 - x0, y1 - y0);
+    let s = spacing - o.gacc;
+    while (s <= d) { const f = d ? s / d : 0; make(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f); s += spacing; }
+    o.gacc = d - (s - spacing);
+  }
+
+  function setShake(sec) {
+    G.shake = sec;
+  }
+
+  function update(dt) {
+    G.shake = Math.max(0, G.shake - dt);
+    for (const p of G.fx) {
+      p.l -= dt;
+      if (p.k === 'dot' || p.k === 'plus') {
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        const f = Math.max(0, 1 - p.drag * dt); p.vx *= f; p.vy *= f;
+      }
+    }
+    G.fx = G.fx.filter(p => p.l > 0);
+    for (const g of G.ghosts) g.l -= dt;
+    G.ghosts = G.ghosts.filter(g => g.l > 0);
+  }
+
+  function drawGhosts() {
+    const S = G.S;
+    for (const g of G.ghosts) {
+      const k = g.l / g.l0;
+      if (g.k === 'p') {
+        const pr = S * CFG.playerR * (0.85 + 0.15 * k);
+        ctx.save();
+        ctx.globalAlpha = 0.5 * k; ctx.fillStyle = COL.arrow;
+        ctx.beginPath(); ctx.arc(g.x, g.y, pr, 0, TAU); ctx.fill();
+        ctx.restore();
+        continue;
+      }
+      ctx.save();
+      ctx.translate(g.x, g.y); ctx.rotate(g.a);
+      ctx.globalAlpha = 0.5 * k;
+      const r = S * CFG.enemyScale * (0.85 + 0.15 * k);
+      ctx.beginPath();
+      ctx.moveTo(r * 1.1, 0); ctx.lineTo(-r * 0.65, -r * 0.95); ctx.lineTo(-r * 0.65, r * 0.95); ctx.closePath();
+      ctx.fillStyle = COL.red; ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // Dots and radial flashes; caller enables additive blending.
+  function draw() {
+    const S = G.S;
+    for (const p of G.fx) {
+      const k = p.l / p.l0;
+      if (p.k === 'dot') {
+        ctx.globalAlpha = k;
+        ctx.fillStyle = p.c || COL.red;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.s * (0.4 + 0.6 * k), 0, TAU); ctx.fill();
+      } else if (p.k === 'plus') {
+        const sz = p.s * (0.4 + 0.6 * k), arm = sz * 0.32;
+        ctx.globalAlpha = k;
+        ctx.fillStyle = p.c || COL.heal;
+        ctx.fillRect(p.x - sz / 2, p.y - arm / 2, sz, arm);
+        ctx.fillRect(p.x - arm / 2, p.y - sz / 2, arm, sz);
+      } else {
+        const R = S * 3.2 * (1.2 - 0.5 * k);
+        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, R);
+        g.addColorStop(0, 'rgba(255,90,90,' + (0.75 * k) + ')');
+        g.addColorStop(1, 'rgba(255,40,50,0)');
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  WH.fx = { explode, flash, plusBurst, emitGhosts, setShake, update, drawGhosts, draw };
+})();
+
+/* ===== src/systems/hud.js ===== */
+/* hud.js — owns the DOM HUD (time, HP, kills, windows, stranded), the golden
+ * XP bar/Lvl label and the hint line.
+ * Reads: WH.G { t, wins, stranded, P, kills, lvl, xp, need, mode }, WH.CFG,
+ *        WH.difficulty.target(), WH.dom.
+ * Exposes: WH.hud { update, setHint, fmt, state }.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const G = WH.G;
+  const dom = WH.dom;
+  const state = { lastHud: '' };
+
+  function fmt(s) {
+    s = Math.floor(s);
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  function update() {
+    const a = fmt(G.t), b = G.wins.length + ' / ' + WH.difficulty.target(), c = G.stranded.toFixed(1) + 's';
+    const hp = G.P ? G.P.hp + '/' + G.P.maxHp : '';
+    const key = [a, b, c, hp, G.kills, G.lvl, G.xp, G.need].join('|');
+    if (key === state.lastHud) return;
+    state.lastHud = key;
+    dom.hTime.textContent = a; dom.hWin.textContent = b; dom.hStr.textContent = c;
+    dom.hHp.textContent = hp; dom.hKills.textContent = G.kills;
+    dom.xpLab.textContent = 'Lvl ' + G.lvl;
+    dom.xpFill.style.width = (G.xp / G.need * 100) + '%';
+  }
+
+  function setHint() {
+    dom.hint.hidden = G.mode === 'levelup';
+    if (G.mode === 'ready') {
+      dom.hint.className = 'hint ready'; dom.hint.textContent = 'Click or press any key to start';
+    } else if (G.mode === 'over') {
+      dom.hint.className = 'hint over';
+      dom.hint.textContent = 'Down at Lvl ' + G.lvl + ' · survived ' + fmt(G.t) + ' · ' + G.kills + ' kills · press R to restart';
+    } else {
+      dom.hint.className = 'hint'; dom.hint.textContent = 'WASD move · Space dash · Mouse aims, auto-fire · R restart';
+    }
+  }
+
+  WH.hud = { update, setHint, fmt, state };
+})();
+
+/* ===== src/game.js ===== */
+/* game.js — owns reset(), the per-frame update order, mode handling, canvas
+ * resize/rescaling, the main rAF loop and boot order.
+ * Reads: WH.G, WH.CFG, WH.dom, WH.COL, all system/entity modules.
+ * Exposes: WH.game { reset, update, draw, resize } and starts the loop on load.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const CFG = WH.CFG;
+  const G = WH.G;
+  const dom = WH.dom;
+  const ctx = dom.ctx;
+  const COL = WH.COL;
+  const { rand, shuffle } = WH.util;
+
+  function reset() {
+    G.wins = []; G.ghosts = []; G.enemies = []; G.pending = []; G.pshots = []; G.eshots = []; G.fx = []; G.traps = [];
+    G.t = 0; G.stranded = 0; G.kills = 0; G.spawnT = 1.5; G.edgeT = 1.5; G.gunnerT = CFG.gunnerEvery; G.lastBlink = -9; G.dashBuf = 0;
+    G.lvl = 1; G.xp = 0; G.need = CFG.firstLevelKills; G.picks = 0; G.options = []; G.shake = 0;
+    G.U = { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, dashKb: 0, slow: 0, regen: 0, n: {} };
+    WH.xp.hideOverlay();
+    WH.player.reset();                                        // reset first so placement sees full health
+    const cw = G.W / 3, ch = G.H / 3;
+    G.wins.push(WH.windows.make(G.W / 2 - cw / 2, G.H / 2 - ch / 2, cw, ch, 'live', 0, 9));
+    const lives = shuffle(Array.from({ length: CFG.startWindows - 1 }, (_, i) => 4 + i * 0.7 + rand(0, 0.5)));
+    for (let i = 0; i < CFG.startWindows - 1; i++) {
+      const c = WH.windows.place(CFG.overlapMax);
+      if (!c) break;
+      G.wins.push(WH.windows.make(c.x, c.y, c.w, c.h, 'live', 0, lives[i]));
+    }
+  }
+
+  // Fixed order: time, window lifecycle, window refill/spawn timer, player
+  // (move, dash, aim, fire), enemy spawn timers, pending -> enemies, enemy
+  // updates, separation, player shots/collisions, enemy shots, fx.
+  function update(dt) {
+    G.t += dt;
+    const k = WH.difficulty.ramp();
+    WH.windows.update(dt);
+    WH.windows.updateSpawnTimer(dt, k);
+    WH.player.update(dt);
+    WH.spawner.update(dt, k);
+    for (const e of G.enemies) WH.enemy.updateEnemy(e, dt);
+    WH.enemy.separateEnemies();
+    WH.projectiles.updatePlayerShots(dt);
+    WH.projectiles.updateEnemyShots(dt);
+    WH.fx.update(dt);
+  }
+
+  // Draw order: windows (non-tele then tele), pending outlines, ghosts, beams,
+  // enemies, enemy shots, player shots, player, additive particles/flashes.
+  function draw() {
+    ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, G.W, G.H);
+    const amp = G.shake > 0 ? G.S * 0.5 * (G.shake / 0.3) : 0;         // screen shake after taking damage
+    ctx.save();
+    ctx.translate((Math.random() - 0.5) * 2 * amp, (Math.random() - 0.5) * 2 * amp);
+    for (const w of G.wins) if (w.phase !== 'tele') WH.windows.draw(w);
+    for (const w of G.wins) if (w.phase === 'tele') WH.windows.draw(w);
+    if (!G.P) { ctx.restore(); return; }
+    for (const p of G.pending) WH.enemy.drawPending(p);
+    WH.fx.drawGhosts();
+    for (const e of G.enemies) { const def = WH.enemyTypes[e.type]; if (def.drawBeam) def.drawBeam(e); }
+    for (const e of G.enemies) WH.enemy.drawEnemy(e);
+    for (const b of G.eshots) WH.projectiles.drawEnemyShot(b);
+    for (const b of G.pshots) WH.projectiles.drawPlayerShot(b);
+    WH.player.draw();
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    WH.fx.draw();
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function resize() {
+    const r = dom.stage.getBoundingClientRect();
+    const nW = Math.max(1, r.width), nH = Math.max(1, r.height);
+    G.DPR = Math.min(2, window.devicePixelRatio || 1);
+    dom.cv.width = Math.round(nW * G.DPR); dom.cv.height = Math.round(nH * G.DPR);
+    ctx.setTransform(G.DPR, 0, 0, G.DPR, 0, 0);
+    if (G.W && G.H) {
+      const sx = nW / G.W, sy = nH / G.H;
+      for (const w of G.wins) { w.x *= sx; w.y *= sy; w.w *= sx; w.h *= sy; }
+      for (const l of [G.enemies, G.pending, G.pshots, G.eshots, G.traps]) for (const o of l) { o.x *= sx; o.y *= sy; if ('w' in o) { o.w *= sx; o.h *= sy; } }
+      if (G.P) { G.P.x *= sx; G.P.y *= sy; }
+      G.mouse.x *= sx; G.mouse.y *= sy;
+      G.ghosts = []; G.fx = [];
+    }
+    G.W = nW; G.H = nH;
+    G.S = Math.min(G.W, G.H) / 30;
+    for (const e of G.enemies) {
+      const def = WH.enemyTypes[e.type];
+      e.r = G.S * CFG.enemyScale * (def.scale || 1);
+    }
+    draw();
+  }
+
+  function init() {
+    WH.input.init();
+    window.addEventListener('resize', resize);
+    resize();
+    reset();
+    WH.hud.setHint();
+    draw();
+    let last = window.performance.now();
+    function frame(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (G.mode === 'play') update(dt);
+      else if (G.mode === 'over') WH.fx.update(dt);
+      draw();
+      WH.hud.update();
+      window.requestAnimationFrame(frame);
+    }
+    window.requestAnimationFrame(frame);
+  }
+
+  WH.game = { reset, update, draw, resize };
+  init();
+})();
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</body></html>
