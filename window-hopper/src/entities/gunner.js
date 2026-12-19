@@ -1,13 +1,13 @@
-/* gunner.js — owns the Gunner miniboss ('gunner'): a 1.5x-size red minigun
+/* gunner.js — owns the Gunner miniboss type ('gunner'): a 1.5x-size minigun
  * variant (half the old 3x size) that slowly drifts while preferring the map
- * center. Every attack it rotates to a random direction over 1s while a
- * 2s holographic 45-degree telegraph shows a full-length 15%-opacity cone and
- * a 50%-opacity cone expanding to match it. It then fires for 3s (23
- * 30%-larger oval, 3x-speed bullets every 0.2/1.5s inside the 45-degree arc).
- * Draw/pending/overlay.
- * Reads: WH.G { P, W, H, S }, WH.CFG, WH.util, WH.dom.ctx, WH.COL,
- *        WH.projectiles, WH.enemy helpers.
- * Exposes: registers WH.enemyTypes.gunner (with drawBeam telegraph hook).
+ * center. Not counted toward the regular red-entity cap. Every attack it
+ * rotates to a random direction over 1s while a 2s holographic 45-degree
+ * telegraph shows a full-length 15%-opacity cone and a 50%-opacity cone
+ * expanding to match it. It then fires for 3s (23 30%-larger oval, 3x-speed
+ * bullets every 0.2/1.5s inside the 45-degree arc). Draw/pending/overlay.
+ * Reads: WH.G { P, W, H, S }, WH.CFG, WH.util, WH.dom.ctx, WH.projectiles,
+ *        WH.entity helpers.
+ * Exposes: registers WH.entityTypes.gunner (with drawBeam telegraph hook).
  */
 (function () {
   'use strict';
@@ -25,12 +25,12 @@
   }
 
   // Filled 45-degree holographic sector centered on the +x aiming direction.
-  function drawSector(radius, alpha) {
+  function drawSector(pal, radius, alpha) {
     if (radius <= 0) return;
     const half = CFG.gunnerArcDeg * Math.PI / 360;
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = COL.red; ctx.strokeStyle = COL.red;
+    ctx.fillStyle = pal.glow; ctx.strokeStyle = pal.glow;
     ctx.lineWidth = Math.max(2, G.S * 0.07);
     ctx.beginPath();
     ctx.moveTo(0, 0);
@@ -43,24 +43,24 @@
 
   // Static max-length 15% cone + growing 50% cone that catches up over 2s.
   function drawTelegraph(e) {
-    const maxLen = CFG.gunnerArcLen * G.S;
+    const maxLen = CFG.gunnerArcLen * G.S, pal = WH.pal(e.blue);
     const p = Math.max(0, Math.min(1, e.st / CFG.gunnerTele));
     ctx.save();
     ctx.translate(e.x, e.y);
     ctx.rotate(e.ang);
-    drawSector(maxLen, 0.15);
-    drawSector(maxLen * p, 0.50);
+    drawSector(pal, maxLen, 0.15);
+    drawSector(pal, maxLen * p, 0.50);
     ctx.restore();
   }
 
-  // Red monochrome minigun: three parallel same-length rectangle barrels
-  // sticking out of the body circle, a very thick muzzle block spanning all
-  // three at the end, a thin mid clamp as wide as a barrel, and a slightly
-  // thicker base clamp between the barrels and the circle.
+  // Minigun: three parallel same-length rectangle barrels sticking out of the
+  // body circle, a very thick muzzle block spanning all three at the end, a
+  // thin mid clamp as wide as a barrel, and a slightly thicker base clamp
+  // between the barrels and the circle. Palette comes from the entity faction.
   function drawGun(e) {
-    const r = e.r;
-    const body = e.hit > 0 ? '#fff' : COL.red;
-    const edge = e.hit > 0 ? COL.red : COL.redEdge;
+    const r = e.r, pal = WH.pal(e.blue);
+    const body = e.hit > 0 ? '#fff' : pal.body;
+    const edge = e.hit > 0 ? pal.glow : pal.edge;
     const lw = Math.max(2, r * 0.05);
     const bh = r * 0.13, gap = r * 0.12;                      // barrel thickness / spacing
     const span = bh * 3 + gap * 2;                            // combined height of the 3 barrels
@@ -79,10 +79,11 @@
     ctx.restore();
   }
 
-  WH.enemyTypes.gunner = {
+  WH.entityTypes.gunner = {
     hp: () => CFG.gunnerHp,
     scale: CFG.gunnerScale,
     rotates: true,
+    excludeCap: true,                                          // miniboss: never counted toward the regular red-entity cap
 
     update(e, dt, frame) {
       const { ready, spd, ux, uy } = frame;
@@ -126,12 +127,12 @@
 
     draw(e) {
       drawGun(e);
-      WH.enemy.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), false);
+      WH.entity.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), false);
     },
 
     drawPending(p) {
-      const r = G.S * CFG.enemyScale * CFG.gunnerScale;
-      WH.enemy.drawPendingOutline(p, false, () => ctx.arc(0, 0, r, 0, TAU));
+      const r = G.S * CFG.entityScale * CFG.gunnerScale;
+      WH.entity.drawPendingOutline(p, false, () => ctx.arc(0, 0, r, 0, TAU));
     },
 
     // World-space overlay pass (same hook as beamer beams).

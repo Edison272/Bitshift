@@ -1,8 +1,8 @@
-/* spawner.js — owns enemy type picking, screen-edge pending spawns, the edge
- * spawn timer, the 2-minute Gunner miniboss timer and pending -> live enemy
+/* spawner.js — owns red entity type picking, screen-edge pending spawns, the edge
+ * spawn timer, the 2-minute Gunner miniboss timer and pending -> live entity
  * conversion.
- * Reads: WH.G { enemies, pending, t, edgeT, gunnerT, W, H, S, P }, WH.CFG,
- *        WH.util, WH.difficulty.enemyRoom, WH.enemy.makeEnemy.
+ * Reads: WH.G { entities, pending, t, edgeT, gunnerT, W, H, S, P }, WH.CFG,
+ *        WH.util, WH.difficulty.redRoom, WH.entity.makeEntity.
  * Exposes: WH.spawner { pickType, edgeSpawn, spawnGunner, update }.
  */
 (function () {
@@ -20,7 +20,7 @@
     if (lvl <= 1) return 'crawler';
     let r = Math.random();
     if (lvl >= 4) {
-      const beamers = G.enemies.filter(e => e.type === 'beamer').length +
+      const beamers = G.entities.filter(e => e.type === 'beamer').length +
         G.pending.filter(p => p.type === 'beamer').length;
       if (beamers < CFG.beamerMax) {
         if (r < CFG.spawnBeamerChance) return 'beamer';
@@ -41,11 +41,11 @@
     return r < CFG.spawnDasherChance ? 'dasher' : 'crawler';
   }
 
-  // Add a pending enemy at a random screen edge, at least 10 S from the player.
+  // Add a pending red entity at a random screen edge, at least 10 S from the player.
   function edgeSpawn() {
-    if (WH.difficulty.enemyRoom() < 1) return;
+    if (WH.difficulty.redRoom() < 1) return;
     const S = G.S, P = G.P;
-    const r = S * CFG.enemyScale, m = r * 1.6;
+    const r = S * CFG.entityScale, m = r * 1.6;
     let x = 0, y = 0;
     for (let i = 0; i < 10; i++) {
       const side = (Math.random() * 4) | 0;
@@ -59,7 +59,7 @@
   }
 
   // Miniboss spawn: near the map center with a small jitter, telegraphed like
-  // an edge spawn. It ignores the regular enemy cap.
+  // an edge spawn. It ignores the regular red-entity cap.
   function spawnGunner() {
     const S = G.S, j = CFG.gunnerSpawnJitter * S;
     G.pending.push({
@@ -68,15 +68,15 @@
     });
   }
 
-  // Per-frame enemy spawn step: edge timer, miniboss timer, pending age,
-  // pending -> enemies.
+  // Per-frame spawn step: edge timer, miniboss timer, pending age,
+  // pending -> live red entities.
   function update(dt, k) {
     G.edgeT -= dt;
     if (G.edgeT <= 0) { edgeSpawn(); G.edgeT = lerp(CFG.edgeStart, CFG.edgeEnd, k) * rand(0.8, 1.2); }
     G.gunnerT -= dt;
     if (G.gunnerT <= 0) { spawnGunner(); G.gunnerT += CFG.gunnerEvery; }
     for (const p of G.pending) p.t += dt;
-    for (const p of G.pending) if (p.t >= p.dur) G.enemies.push(WH.enemy.makeEnemy(p.type, p.x, p.y));
+    for (const p of G.pending) if (p.t >= p.dur) G.entities.push(WH.entity.makeEntity(p.type, p.x, p.y));
     G.pending = G.pending.filter(p => p.t < p.dur);
   }
 

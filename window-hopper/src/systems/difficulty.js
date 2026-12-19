@@ -1,7 +1,9 @@
-/* difficulty.js — owns ramp(), window target count, enemy cap/room and the
- * scaling multipliers derived from ramp.
- * Reads: WH.G { t, enemies, pending }, WH.CFG, WH.util.
- * Exposes: WH.difficulty { ramp, target, enemyCap, enemyRoom, hpScale, speedScale, cooldownScale }.
+/* difficulty.js — owns ramp(), window target count, regular red-entity cap/room
+ * with hysteresis (latch at cap, release below 60% of cap) excluding bosses,
+ * minibosses, summons and blue entities, and the scaling multipliers from ramp.
+ * Reads: WH.G { t, entities, pending, capHeld }, WH.CFG, WH.util, WH.entityTypes.
+ * Exposes: WH.difficulty { ramp, target, redCap, redRoom, isRegular,
+ *          eligibleCount, updateCap, hpScale, speedScale, cooldownScale }.
  */
 (function () {
   'use strict';
@@ -16,7 +18,7 @@
   }
 
   // Target maximum number of normal windows: starts high and ramps down
-  // (wobbles 6-8 once fully ramped). Red enemy windows are extra and excluded.
+  // (wobbles 6-8 once fully ramped). Red windows are extra and excluded.
   function target() {
     const k = ramp();
     let n = lerp(CFG.startTarget, CFG.endTarget, k);
@@ -24,15 +26,42 @@
     return Math.max(6, Math.round(n));
   }
 
-  function enemyCap() {
+  function redCap() {
     return Math.round(lerp(CFG.capStart, CFG.capEnd, ramp()));
   }
 
-  function enemyRoom() {
-    return enemyCap() - G.enemies.length - G.pending.length;
+  // Regular red entities count toward the cap / hysteresis. Bosses,
+  // minibosses (Gunner), flagged summon types and blue entities are excluded.
+  function isRegular(e) {
+    if (!e || e.blue) return false;
+    if (e.excludeCap) return false;
+    const def = WH.entityTypes && WH.entityTypes[e.type];
+    return !(def && (def.excludeCap || def.boss || def.miniboss || def.summon));
   }
 
-  // Shared enemy scaling: HP, movement speed and fire/charge cooldown factors.
+  function eligibleCount() {
+    let n = 0;
+    for (const e of G.entities) if (e.hp > 0 && isRegular(e)) n++;
+    for (const p of G.pending) if (isRegular(p)) n++;
+    return n;
+  }
+
+  // Hysteresis latch: reached at the cap, released only once the eligible
+  // count falls below capReleaseFrac (60%) of the current cap.
+  function updateCap() {
+    const cap = redCap(), n = eligibleCount();
+    if (G.capHeld) { if (n < cap * CFG.capReleaseFrac) G.capHeld = false; }
+    else if (n >= cap) G.capHeld = true;
+    return G.capHeld;
+  }
+
+  function redRoom() {
+    updateCap();
+    if (G.capHeld) return 0;
+    return Math.max(0, redCap() - eligibleCount());
+  }
+
+  // Shared red-entity scaling: HP, movement speed and fire/charge cooldown factors (overridden to 1 for blue entities in entity.js).
   function hpScale(k) {
     return 1 + CFG.hpGain * k;
   }
@@ -45,5 +74,5 @@
     return 1 - CFG.shootGain * k;
   }
 
-  WH.difficulty = { ramp, target, enemyCap, enemyRoom, hpScale, speedScale, cooldownScale };
+  WH.difficulty = { ramp, target, redCap, redRoom, isRegular, eligibleCount, updateCap, hpScale, speedScale, cooldownScale };
 })();

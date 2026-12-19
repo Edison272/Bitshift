@@ -1,6 +1,6 @@
 /* util.js — owns small math/random/colour helpers shared by every module.
  * Reads: nothing (uses Math.random).
- * Exposes: WH.util { rand, lerp, TAU, wrap, shuffle, mix, rectGap, overlapFrac }.
+ * Exposes: WH.util { rand, lerp, TAU, wrap, shuffle, mix, rectGap, overlapFrac, unit }.
  */
 (function () {
   'use strict';
@@ -45,5 +45,11 @@
     return (ox * oy) / Math.min(a.w * a.h, b.w * b.h);
   }
 
-  WH.util = { rand, lerp, TAU, wrap, shuffle, mix, rectGap, overlapFrac };
+  // Standard distance unit: 1 Unit = crawler diameter = 2 * crawler radius.
+  // Crawler radius is S * CFG.entityScale, so 1 Unit = 2 * S * entityScale.
+  function unit() {
+    return 2 * WH.G.S * WH.CFG.entityScale;
+  }
+
+  WH.util = { rand, lerp, TAU, wrap, shuffle, mix, rectGap, overlapFrac, unit };
 })();

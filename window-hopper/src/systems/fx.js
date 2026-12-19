@@ -1,7 +1,13 @@
-/* fx.js — owns particles, radial flashes, afterimage spacing (emitGhosts),
- * screen-shake decay and the drawing of ghosts/particles/flashes.
+/* fx.js — owns particles, radial flashes, square beam-impact sparks and light
+ * bursts, afterimage spacing (emitGhosts), screen-shake decay and the drawing
+ * of ghosts/particles/flashes.
  * Reads: WH.G { fx, ghosts, shake, t }, WH.CFG, WH.util, WH.COL, WH.dom.ctx.
- * Exposes: WH.fx { explode, flash, plusBurst, emitGhosts, setShake, update, drawGhosts, draw }.
+ * Exposes: WH.fx { explode, flash, ring, plusBurst, bulletExpire, beamSpark,
+ *          beamGlow, beamImpact, emitGhosts, setShake, update, drawGhosts, draw }.
+ * plusBurst draws one fully solid non-glowing plus particle with a white center
+ * and colored outline in the healed entity's color, sized 0.26-0.65 Units;
+ * bulletExpire emits four larger, 25%-further-separated, non-glowing fading
+ * white/blue-outlined particles; blue dasher ghosts use the blue palette.
  */
 (function () {
   'use strict';
@@ -26,17 +32,68 @@
     G.fx.push({ k: 'flash', x, y, l: life, l0: life });
   }
 
-  // Burst of green plus-sign particles (regen heal feedback).
-  function plusBurst(x, y) {
-    const S = G.S;
-    for (let i = 0; i < 14; i++) {
+  // Expanding circular shockwave ring for AoE attacks.
+  function ring(x, y, radius, color, life) {
+    const l = life || 0.24;
+    G.fx.push({ k: 'ring', x, y, r: radius, c: color, l, l0: l });
+  }
+
+  // One fully solid plus-sign particle per heal (no glow, no fade): white
+  // center, colored outline matching the healed entity, sized 0.26-0.65 Units.
+  function plusBurst(x, y, color) {
+    const S = G.S, unit = WH.util.unit();
+    const c = color || COL.arrow;
+    const lo = CFG.healPlusMin == null ? 0.26 : CFG.healPlusMin;
+    const hi = CFG.healPlusMax == null ? 0.65 : CFG.healPlusMax;
+    const count = CFG.healPlusCount == null ? 1 : CFG.healPlusCount;
+    for (let i = 0; i < count; i++) {
       const a = Math.random() * TAU, sp = rand(0.7, 2.2) * S;
       const l = rand(0.5, 0.9);
       G.fx.push({
         k: 'plus', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-        l, l0: l, s: rand(0.12, 0.22) * S, drag: 2.0, c: COL.heal
+        l, l0: l, s: rand(lo, hi) * unit, drag: 2.0, c
       });
     }
+  }
+
+  // Small non-glowing, white-filled, blue-outlined particles that fade when a
+  // bullet expires: 50% larger than before, with outward speed +25% so they
+  // separate 25% further apart.
+  function bulletExpire(x, y) {
+    const S = G.S;
+    for (let i = 0; i < 4; i++) {
+      const a = Math.random() * TAU, sp = rand(0.2, 0.7) * S * 1.25;
+      const l = rand(0.22, 0.42);
+      G.fx.push({
+        k: 'mini', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        l, l0: l, s: rand(0.035, 0.065) * S * 1.5, drag: 2.4
+      });
+    }
+  }
+
+  // One square spark thrown out from a beam contact point toward the beam
+  // direction; used for the initial impact and the sustained beam hit.
+  function beamSpark(x, y, dx, dy, color) {
+    const S = G.S, a = Math.random() * TAU, sp = rand(1.2, 6) * S, l = rand(0.25, 0.6);
+    const flow = Math.random() < 0.45 ? -1 : 1;
+    G.fx.push({
+      k: 'sq', x, y,
+      vx: (Math.cos(a) + dx * flow * 0.8) * sp,
+      vy: (Math.sin(a) + dy * flow * 0.8) * sp,
+      l, l0: l, s: rand(0.07, 0.17) * S, drag: 2.6, c: color
+    });
+  }
+
+  // Short additive radial light burst at a beam contact point.
+  function beamGlow(x, y, color, scale) {
+    const l = 0.2;
+    G.fx.push({ k: 'burst', x, y, l, l0: l, s: G.S * 1.7 * (scale || 1), c: color });
+  }
+
+  // Initial beam impact: a burst of square sparks plus a bright light pulse.
+  function beamImpact(x, y, dx, dy, color) {
+    for (let i = 0; i < 14; i++) beamSpark(x, y, dx, dy, color);
+    beamGlow(x, y, color, 1.15);
   }
 
   // Drops a fixed-spacing echo along a movement segment, instead of a continuous smear.
@@ -55,7 +112,7 @@
     G.shake = Math.max(0, G.shake - dt);
     for (const p of G.fx) {
       p.l -= dt;
-      if (p.k === 'dot' || p.k === 'plus') {
+      if (p.k === 'dot' || p.k === 'plus' || p.k === 'sq' || p.k === 'mini') {
         p.x += p.vx * dt; p.y += p.vy * dt;
         const f = Math.max(0, 1 - p.drag * dt); p.vx *= f; p.vy *= f;
       }
@@ -67,42 +124,104 @@
 
   function drawGhosts() {
     const S = G.S;
-    for (const g of G.ghosts) {
+    const place = (WH.game && WH.game.withSpiral) || ((x, y, fn) => fn());
+    for (const g of G.ghosts) place(g.x, g.y, () => {
       const k = g.l / g.l0;
       if (g.k === 'p') {
-        const pr = S * CFG.playerR * (0.85 + 0.15 * k);
+        const pr = (WH.player && WH.player.radius ? WH.player.radius() : S * CFG.playerR) * (0.85 + 0.15 * k);
         ctx.save();
         ctx.globalAlpha = 0.5 * k; ctx.fillStyle = COL.arrow;
         ctx.beginPath(); ctx.arc(g.x, g.y, pr, 0, TAU); ctx.fill();
         ctx.restore();
-        continue;
+        return;
       }
       ctx.save();
       ctx.translate(g.x, g.y); ctx.rotate(g.a);
       ctx.globalAlpha = 0.5 * k;
-      const r = S * CFG.enemyScale * (0.85 + 0.15 * k);
+      const r = S * CFG.entityScale * (0.85 + 0.15 * k);
+      const pal = WH.pal(g.blue);
       ctx.beginPath();
       ctx.moveTo(r * 1.1, 0); ctx.lineTo(-r * 0.65, -r * 0.95); ctx.lineTo(-r * 0.65, r * 0.95); ctx.closePath();
-      ctx.fillStyle = COL.red; ctx.fill();
+      ctx.fillStyle = pal.body; ctx.fill();
       ctx.restore();
-    }
+    });
   }
 
   // Dots and radial flashes; caller enables additive blending.
   function draw() {
     const S = G.S;
-    for (const p of G.fx) {
+    const place = (WH.game && WH.game.withSpiral) || ((x, y, fn) => fn());
+    for (const p of G.fx) place(p.x, p.y, () => {
       const k = p.l / p.l0;
       if (p.k === 'dot') {
         ctx.globalAlpha = k;
         ctx.fillStyle = p.c || COL.red;
         ctx.beginPath(); ctx.arc(p.x, p.y, p.s * (0.4 + 0.6 * k), 0, TAU); ctx.fill();
       } else if (p.k === 'plus') {
-        const sz = p.s * (0.4 + 0.6 * k), arm = sz * 0.32;
+        const sz = p.s, arm = sz * 0.32, h = sz / 2, t = arm / 2;
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';      // fully solid, not additive/glowing
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = p.c || COL.arrow;
+        ctx.lineWidth = Math.max(1, sz * 0.12);
+        ctx.beginPath();
+        ctx.moveTo(p.x - t, p.y - h);
+        ctx.lineTo(p.x + t, p.y - h);
+        ctx.lineTo(p.x + t, p.y - t);
+        ctx.lineTo(p.x + h, p.y - t);
+        ctx.lineTo(p.x + h, p.y + t);
+        ctx.lineTo(p.x + t, p.y + t);
+        ctx.lineTo(p.x + t, p.y + h);
+        ctx.lineTo(p.x - t, p.y + h);
+        ctx.lineTo(p.x - t, p.y + t);
+        ctx.lineTo(p.x - h, p.y + t);
+        ctx.lineTo(p.x - h, p.y - t);
+        ctx.lineTo(p.x - t, p.y - t);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      } else if (p.k === 'mini') {
+        const sz = p.s * (0.55 + 0.45 * k);
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';      // plain solid particles, no additive glow
         ctx.globalAlpha = k;
-        ctx.fillStyle = p.c || COL.heal;
-        ctx.fillRect(p.x - sz / 2, p.y - arm / 2, sz, arm);
-        ctx.fillRect(p.x - arm / 2, p.y - sz / 2, arm, sz);
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = COL.arrow;
+        ctx.lineWidth = Math.max(1, S * 0.035 * 1.5);
+        ctx.beginPath(); ctx.arc(p.x, p.y, sz, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      } else if (p.k === 'sq') {
+        const sz = p.s * (0.45 + 0.55 * k);
+        ctx.save();
+        ctx.globalAlpha = k;
+        ctx.fillStyle = p.c || COL.red;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(Math.atan2(p.vy, p.vx));
+        ctx.fillRect(-sz / 2, -sz / 2, sz, sz);
+        ctx.restore();
+      } else if (p.k === 'ring') {
+        const grow = 0.82 + 0.18 * (1 - k);
+        ctx.save();
+        ctx.globalAlpha = k * 0.85;
+        ctx.strokeStyle = p.c || COL.accent;
+        ctx.lineWidth = Math.max(2, S * 0.18);
+        ctx.shadowColor = p.c || COL.accent; ctx.shadowBlur = S * 0.8;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r * grow, 0, TAU); ctx.stroke();
+        ctx.restore();
+      } else if (p.k === 'burst') {
+        const R = p.s * (1.7 - 0.7 * k);
+        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, R);
+        g.addColorStop(0, 'rgba(255,255,255,' + (0.95 * k).toFixed(3) + ')');
+        g.addColorStop(0.35, p.c || COL.arrow);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.globalAlpha = k;
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.fill();
+        ctx.globalAlpha = 1;
       } else {
         const R = S * 3.2 * (1.2 - 0.5 * k);
         const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, R);
@@ -112,9 +231,9 @@
         ctx.fillStyle = g;
         ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.fill();
       }
-    }
+    });
     ctx.globalAlpha = 1;
   }
 
-  WH.fx = { explode, flash, plusBurst, emitGhosts, setShake, update, drawGhosts, draw };
+  WH.fx = { explode, flash, ring, plusBurst, bulletExpire, beamSpark, beamGlow, beamImpact, emitGhosts, setShake, update, drawGhosts, draw };
 })();

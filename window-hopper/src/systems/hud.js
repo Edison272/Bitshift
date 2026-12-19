@@ -1,7 +1,7 @@
-/* hud.js — owns the DOM HUD (time, HP, kills, windows, stranded), the golden
- * XP bar/Lvl label and the hint line.
+/* hud.js — owns the DOM HUD (time, HP, kills, windows, eligible red-entity
+ * count / red-entity cap, stranded), the golden XP bar/Lvl label and the hint line.
  * Reads: WH.G { t, wins, stranded, P, kills, lvl, xp, need, mode }, WH.CFG,
- *        WH.difficulty.target(), WH.dom.
+ *        WH.difficulty.target(), eligibleCount(), redCap(), WH.dom.
  * Exposes: WH.hud { update, setHint, fmt, state }.
  */
 (function () {
@@ -19,24 +19,29 @@
   function update() {
     const a = fmt(G.t), b = G.wins.length + ' / ' + WH.difficulty.target(), c = G.stranded.toFixed(1) + 's';
     const hp = G.P ? G.P.hp + '/' + G.P.maxHp : '';
-    const key = [a, b, c, hp, G.kills, G.lvl, G.xp, G.need].join('|');
+    const cap = WH.difficulty.eligibleCount() + ' / ' + WH.difficulty.redCap();
+    const shifter = WH.shifters.current().name;
+    const key = [a, b, c, hp, G.kills, G.lvl, G.xp, G.need, cap, shifter].join('|');
     if (key === state.lastHud) return;
     state.lastHud = key;
     dom.hTime.textContent = a; dom.hWin.textContent = b; dom.hStr.textContent = c;
-    dom.hHp.textContent = hp; dom.hKills.textContent = G.kills;
+    dom.hHp.textContent = hp; dom.hKills.textContent = G.kills; dom.hCap.textContent = cap;
+    if (dom.hShifter) dom.hShifter.textContent = shifter;
     dom.xpLab.textContent = 'Lvl ' + G.lvl;
     dom.xpFill.style.width = (G.xp / G.need * 100) + '%';
   }
 
   function setHint() {
-    dom.hint.hidden = G.mode === 'levelup';
+    dom.hint.hidden = G.mode === 'levelup' || G.mode === 'select';
     if (G.mode === 'ready') {
-      dom.hint.className = 'hint ready'; dom.hint.textContent = 'Click or press any key to start';
+      dom.hint.className = 'hint ready';
+      dom.hint.textContent = WH.shifters.current().name + ' selected - click or press any key to start (R to change Shifter)';
     } else if (G.mode === 'over') {
       dom.hint.className = 'hint over';
-      dom.hint.textContent = 'Down at Lvl ' + G.lvl + ' · survived ' + fmt(G.t) + ' · ' + G.kills + ' kills · press R to restart';
-    } else {
-      dom.hint.className = 'hint'; dom.hint.textContent = 'WASD move · Space dash · Mouse aims, auto-fire · R restart';
+      dom.hint.textContent = 'Down at Lvl ' + G.lvl + ' · survived ' + fmt(G.t) + ' · ' + G.kills + ' kills · press R to choose a Shifter';
+    } else if (G.mode === 'play') {
+      dom.hint.className = 'hint';
+      dom.hint.textContent = 'WASD move · Space dash · Mouse aims, auto-fire · R change Shifter';
     }
   }
 

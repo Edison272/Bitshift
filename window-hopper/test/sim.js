@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /* sim.js — headless smoke test: stubs document/window/rAF/canvas 2D context,
  * loads the built single-file game once, and drives 60 x 400 frames (24,000
- * total) with random pointer moves, WASD/Space presses, periodic R restarts
- * and random 1-6 level-up picks.
+ * total) with random pointer moves, WASD/Space presses, periodic R returns to
+ * selection and random 1-6 level-up picks.
  * Usage: node test/sim.js [path/to/window-hopper.html]
  */
 'use strict';
@@ -83,8 +83,9 @@ function createSim() {
 
   const els = {
     c: canvas, stage,
-    hTime: makeEl(), hHp: makeEl(), hKills: makeEl(), hWin: makeEl(), hStr: makeEl(),
-    hint: makeEl(), xpLab: makeEl(), xpFill: makeEl(), lv: makeEl(), lvCards: makeEl()
+    hTime: makeEl(), hHp: makeEl(), hKills: makeEl(), hWin: makeEl(), hCap: makeEl(), hStr: makeEl(), hShifter: makeEl(),
+    hint: makeEl(), xpLab: makeEl(), xpFill: makeEl(), lv: makeEl(), lvCards: makeEl(),
+    select: makeEl(), selectCards: makeEl()
   };
   els.lv.hidden = true;
 
@@ -141,14 +142,14 @@ function createSim() {
 }
 
 const stats = {
-  frames: 0, modes: {}, restarts: 0, picks: 0,
-  levelUps: 0, maxLvl: 1, totalKills: 0, maxKills: 0, maxEnemies: 0,
+  frames: 0, modes: {}, restarts: 0, rToSelect: 0, picks: 0,
+  levelUps: 0, maxLvl: 1, totalKills: 0, maxKills: 0, maxEntities: 0,
   upgradesOwned: 0, maxOptions: 0, beamerSpawned: 0, beamerAimFrames: 0, beamerFireFrames: 0, beamerRecoverFrames: 0,
   akimboSpawned: 0, shooterSpawned: 0, crawlerSpawned: 0,
   gunnerSpawned: 0, gunnerAimFrames: 0, gunnerFireFrames: 0, gunnerOvalFrames: 0,
   helpfulSpawned: 0, helpfulUsed: 0, helpfulTypes: {},
   shieldFrames: 0, hasteFrames: 0, frozenFrames: 0,
-  dasherChargeFrames: 0, dasherDashFrames: 0, pshotFrames: 0, eshotFrames: 0, fxFrames: 0, ghostFrames: 0
+  dasherChargeFrames: 0, dasherDashFrames: 0, blueShotFrames: 0, redShotFrames: 0, fxFrames: 0, ghostFrames: 0
 };
 
 let sim;
@@ -156,6 +157,8 @@ let sim;
 try {
   sim = createSim();
   const G = sim.G;
+  // Character selection is shown on boot; choose Vanilla for the long smoke run.
+  sim.win.WH.game.select('vanilla');
   const held = new Set();
   const releases = [];
   const seenBeamer = new WeakSet(), seenAkimbo = new WeakSet(), seenShooter = new WeakSet(), seenCrawler = new WeakSet(), seenGunner = new WeakSet();
@@ -169,16 +172,23 @@ try {
     for (let f = 0; f < 400; f++) {
       const frameIndex = block * 400 + f;
 
+      // After R or a death transition, pick Vanilla again and start so the
+      // long smoke run keeps exercising gameplay.
+      if (G.mode === 'select') {
+        sim.keyDown('Digit1'); sim.keyUp('Digit1');
+        sim.keyDown('KeyW'); sim.keyUp('KeyW');
+      }
+
       if (G.mode === 'ready' && frameIndex < 8) {
         if (rng() < 0.5) sim.pointerDown(rng() * 900, rng() * 560);
         else { sim.keyDown('KeyW'); sim.keyUp('KeyW'); }
       }
 
-      // Random pointer moves, often near a non-beamer enemy so shots kill and
+      // Random pointer moves, often near a non-beamer red entity so shots kill and
       // level-ups occur; beamers are mostly left alone so beams get exercised
       // in the beamer variant.
       const r = sim.stage._rect;
-      const targets = G.enemies.filter(e => e.type !== 'beamer');
+      const targets = G.entities.filter(e => e.type !== 'beamer');
       if (targets.length && rng() < 0.8) {
         const e = targets[Math.floor(rng() * targets.length)];
         sim.pointerMove(e.x + (rng() - 0.5) * 10, e.y + (rng() - 0.5) * 10);
@@ -230,10 +240,11 @@ try {
         pendingPickWait = false;
       }
 
-      // Periodic R restarts from any mode.
+      // Periodic R immediately returns to the selection screen.
       if (frameIndex >= nextRestart) {
         sim.keyDown('KeyR'); sim.keyUp('KeyR');
         stats.restarts++;
+        if (G.mode === 'select' && !sim.els.select.hidden) stats.rToSelect++;
         nextRestart = frameIndex + 900 + Math.floor(rng() * 1200);
         for (const k of Array.from(held)) { sim.keyUp(k); held.delete(k); }
         releases.length = 0;
@@ -250,22 +261,21 @@ try {
       lastKills = G.kills;
       if (G.lvl > stats.maxLvl) stats.maxLvl = G.lvl;
       if (G.kills > stats.maxKills) stats.maxKills = G.kills;
-      if (G.enemies.length > stats.maxEnemies) stats.maxEnemies = G.enemies.length;
+      if (G.entities.length > stats.maxEntities) stats.maxEntities = G.entities.length;
       const owned = Object.values(G.U.n).reduce((a, b) => a + b, 0);
       if (owned > stats.upgradesOwned) stats.upgradesOwned = owned;
-      if (G.pshots.length) stats.pshotFrames++;
-      if (G.eshots.length) stats.eshotFrames++;
-      if (G.eshots.some(b => b.oval)) stats.gunnerOvalFrames++;
+      if (G.blueShots.length) stats.blueShotFrames++;
+      if (G.redShots.length) stats.redShotFrames++;
+      if (G.redShots.some(b => b.oval)) stats.gunnerOvalFrames++;
       if (G.fx.length) stats.fxFrames++;
       if (G.ghosts.length) stats.ghostFrames++;
       if (G.P && G.P.shield) stats.shieldFrames++;
       if (G.P && G.P.haste) stats.hasteFrames++;
       for (const w of G.wins) {
-        if (!w.help) continue;
-        if (!seenHelp.has(w)) { seenHelp.add(w); stats.helpfulSpawned++; stats.helpfulTypes[w.help] = (stats.helpfulTypes[w.help] || 0) + 1; }
+        if (w.help && !seenHelp.has(w)) { seenHelp.add(w); stats.helpfulSpawned++; stats.helpfulTypes[w.help] = (stats.helpfulTypes[w.help] || 0) + 1; }
         if (w.used && !seenHelpUsed.has(w)) { seenHelpUsed.add(w); stats.helpfulUsed++; }
       }
-      for (const e of G.enemies) {
+      for (const e of G.entities) {
         if (e.freezeT > 0) stats.frozenFrames++;
         if (e.type === 'beamer' && !seenBeamer.has(e)) { seenBeamer.add(e); stats.beamerSpawned++; }
         if (e.type === 'beamer') {
@@ -297,12 +307,12 @@ try {
 console.log('sim.js: OK on ' + target);
 console.log('  frames driven: ' + stats.frames + ' (60 x 400)');
 console.log('  modes visited: ' + Object.keys(stats.modes).sort().join(', '));
-console.log('  R restarts: ' + stats.restarts + ', level ups: ' + stats.levelUps +
+console.log('  R returns to select: ' + stats.rToSelect + '/' + stats.restarts + ', level ups: ' + stats.levelUps +
   ', max level: ' + stats.maxLvl + ', 1-6 picks: ' + stats.picks +
   ', max level-up options: ' + stats.maxOptions + ', max owned upgrades: ' + stats.upgradesOwned);
 console.log('  total kills: ' + stats.totalKills + ', max kills in a run: ' + stats.maxKills +
-  ', max live enemies: ' + stats.maxEnemies);
-console.log('  frames with: pshots=' + stats.pshotFrames + ', eshots=' + stats.eshotFrames +
+  ', max live entities: ' + stats.maxEntities);
+console.log('  frames with: blueShots=' + stats.blueShotFrames + ', redShots=' + stats.redShotFrames +
   ', fx=' + stats.fxFrames + ', ghosts=' + stats.ghostFrames);
 console.log('  spawns: crawler=' + stats.crawlerSpawned + ', shooter=' + stats.shooterSpawned +
   ', akimbo=' + stats.akimboSpawned + ', beamer=' + stats.beamerSpawned);
@@ -312,9 +322,14 @@ console.log('  gunner spawned: ' + stats.gunnerSpawned + ', aim frames: ' + stat
   ', fire frames: ' + stats.gunnerFireFrames + ', oval-shot frames: ' + stats.gunnerOvalFrames);
 console.log('  helpful windows: ' + stats.helpfulSpawned + ', used: ' + stats.helpfulUsed +
   ', types: ' + JSON.stringify(stats.helpfulTypes) + ', shield frames: ' + stats.shieldFrames +
-  ', haste frames: ' + stats.hasteFrames + ', frozen enemy frames: ' + stats.frozenFrames);
+  ', haste frames: ' + stats.hasteFrames + ', frozen red-entity frames: ' + stats.frozenFrames);
 console.log('  dasher charge frames: ' + stats.dasherChargeFrames + ', dash frames: ' + stats.dasherDashFrames);
 
+if (stats.restarts === 0 || stats.rToSelect !== stats.restarts) {
+  console.error('sim.js: expected R to immediately return to selection (rToSelect=' +
+    stats.rToSelect + '/' + stats.restarts + ')');
+  process.exit(1);
+}
 if (stats.levelUps === 0 || stats.picks === 0) {
   console.error('sim.js: expected level-ups and random 1-6 picks to be exercised');
   process.exit(1);
@@ -327,9 +342,16 @@ if (stats.helpfulSpawned === 0) {
   console.error('sim.js: expected helpful windows to spawn');
   process.exit(1);
 }
-for (const type of ['heal', 'shield', 'haste', 'freeze']) {
+for (const type of ['heal', 'bonusXp']) {
   if (!stats.helpfulTypes[type]) {
-    console.error('sim.js: expected helpful window type "' + type + '" to spawn, got ' +
+    console.error('sim.js: expected Vanilla helpful window type "' + type + '" to spawn, got ' +
+      JSON.stringify(stats.helpfulTypes));
+    process.exit(1);
+  }
+}
+for (const type of ['shield', 'freeze', 'reinforce', 'extraDash', 'haste']) {
+  if (stats.helpfulTypes[type]) {
+    console.error('sim.js: unexpected non-Vanilla helpful window type "' + type + '" spawned, got ' +
       JSON.stringify(stats.helpfulTypes));
     process.exit(1);
   }
@@ -339,14 +361,602 @@ const isAkimboVariant = /spawnAkimboChance:\s*0\.8\b/.test(html) && /const lvl =
 const isGunnerVariant = /gunnerEvery:\s*4\b/.test(html);
 const isPatchedVariant = isBeamerVariant || isAkimboVariant || isGunnerVariant;
 
-if (stats.helpfulUsed === 0 || stats.shieldFrames === 0 || stats.hasteFrames === 0) {
-  console.error('sim.js: expected helpful-window effects to be exercised (used=' + stats.helpfulUsed +
-    ', shieldFrames=' + stats.shieldFrames + ', hasteFrames=' + stats.hasteFrames + ')');
+if (stats.helpfulUsed === 0) {
+  console.error('sim.js: expected helpful-window effects to be exercised (used=' + stats.helpfulUsed + ')');
   process.exit(1);
 }
-if (!isPatchedVariant && stats.frozenFrames === 0) {
-  console.error('sim.js: expected freeze-trap windows to freeze enemies on the base run');
-  process.exit(1);
+
+// Deterministic helpful-window check: entering a Freeze Trap window freezes
+// red entities inside immediately (no delay), leaves outside red entities and
+// blue entities inside untouched.
+{
+  const WH = sim.win.WH, G = sim.G, CFG = WH.CFG;
+  WH.game.reset(); G.mode = 'play'; G.wins.length = 0; G.entities.length = 0; G.keys = {};
+  G.P.x = 100; G.P.y = 100; G.P.inv = 0;
+  const inside = WH.entity.makeEntity('crawler', 150, 150);
+  const outside = WH.entity.makeEntity('crawler', 700, 500);
+  const blueInside = WH.entity.makeEntity('crawler', 120, 120, true);
+  inside.age = 2; outside.age = 2; blueInside.age = 2;
+  G.entities.push(inside, outside, blueInside);
+  G.wins.push(WH.windows.make(50, 50, 200, 200, 'live', 0, 30, false, 'freeze'));
+  WH.windows.updateHelpful(1 / 60);
+  if (inside.freezeT !== CFG.freezeDuration || outside.freezeT !== 0 || blueInside.freezeT !== 0 ||
+      G.wins[0].help !== null) {
+    console.error('sim.js: freeze trap did not freeze inside red entities instantly on entry (inside=' +
+      inside.freezeT + ', outside=' + outside.freezeT + ', blueInside=' + blueInside.freezeT +
+      ', help=' + G.wins[0].help + ')');
+    process.exit(1);
+  }
+  console.log('  freeze trap instant-freeze check: OK');
+}
+
+// Deterministic helpful-window effect checks: Vanilla only rolls heal/bonusXp,
+// helper consumption reverts to gray, Bonus XP applies the Shifter XP
+// multiplier, Speedrunner Extra Dash clears cooldown, Gunner Haste lasts 3s,
+// Commander Reinforcements spawns 2-3 crawlers at 75% base stats, and
+// Commander Heal windows heal reinforcements inside the rect.
+{
+  const WH = sim.win.WH, G = sim.G, CFG = WH.CFG;
+  const problems = [];
+  function pick(id) {
+    WH.game.select(id);
+    G.mode = 'play'; G.wins.length = 0; G.entities.length = 0; G.keys = {};
+    G.P.x = 100; G.P.y = 100; G.P.inv = 0;
+  }
+  function enter(help) {
+    G.P.hp = 3; G.P.haste = false; G.P.hasteT = 0; G.P.shield = false;
+    G.wins.length = 0;
+    G.wins.push(WH.windows.make(50, 50, 200, 200, 'live', 0, 30, false, help));
+    WH.windows.updateHelpful(1 / 60);
+  }
+  if (WH.shifters.defs.vanilla.helpers.join(',') !== 'heal,bonusXp') problems.push('vanilla-helper-pool');
+  pick('vanilla');
+  if (G.P.maxHp !== CFG.hp + CFG.shifters.vanillaHpBonus) problems.push('vanilla-hp');
+  enter('heal');
+  if (G.P.hp !== Math.min(G.P.maxHp, 3 + CFG.helpHeal) || G.wins[0].help !== null) problems.push('heal');
+  pick('vanilla');
+  G.xp = 0; G.lvl = 1; G.need = 20;
+  enter('bonusXp');
+  if (Math.abs(G.xp - CFG.helpXp * CFG.shifters.vanillaXpMult) > 1e-9 || G.wins[0].help !== null) problems.push('bonus-xp');
+
+  pick('speedrunner');
+  if (G.P.maxHp !== CFG.hp + CFG.shifters.speedrunnerHpMod) problems.push('speedrunner-hp');
+  G.P.cd = 0.9;
+  enter('extraDash');
+  if (G.P.cd !== 0 || G.wins[0].help !== null) problems.push('extra-dash');
+
+  pick('gunner');
+  enter('haste');
+  if (!G.P.haste || G.P.hasteT !== CFG.hasteDuration || G.wins[0].help !== null) problems.push('haste-enter');
+  WH.windows.updateHelpful(CFG.hasteDuration - 0.05);
+  if (!G.P.haste) problems.push('haste-early-expire');
+  WH.windows.updateHelpful(0.2);
+  if (G.P.haste) problems.push('haste-late-expire');
+  if (Math.abs(CFG.hasteSpeedMult - 1.35) > 1e-12) problems.push('haste-mult');
+
+  pick('commander');
+  if (G.P.maxHp !== CFG.hp) problems.push('commander-hp');
+  enter('reinforce');
+  const spawned = G.entities.slice();
+  const reinfHpOk = spawned.every(e =>
+    Math.abs(e.hp - WH.entityTypes[e.type].hp() * CFG.reinforceHpMult) < 1e-9 &&
+    Math.abs(e.dmgMult - CFG.reinforceDmgMult) < 1e-9 && e.summoned && e.commanderAlly);
+  if (G.wins[0].help !== null || spawned.length < CFG.reinforceMin || spawned.length > CFG.reinforceMax ||
+      spawned.some(e => !e.blue || e.type !== 'crawler') || !reinfHpOk) problems.push('reinforce');
+
+  // Commander reinforcement count upgrade adds +1 per stack.
+  pick('commander');
+  G.U.allyCount = 2;
+  enter('reinforce');
+  if (G.entities.length < CFG.reinforceMin + 2 || G.entities.length > CFG.reinforceMax + 2) problems.push('reinforce-count');
+
+  // Commander Heal window heals blue reinforcements inside the rect at entry.
+  pick('commander');
+  G.P.hp = 2;
+  G.wins.push(WH.windows.make(50, 50, 200, 200, 'live', 0, 30, false, 'heal'));
+  const inside = WH.entity.makeEntity('crawler', 120, 120, true, { hpMult: CFG.reinforceHpMult, dmgMult: CFG.reinforceDmgMult, summoned: true, commanderAlly: true });
+  const outside = WH.entity.makeEntity('crawler', 400, 400, true, { hpMult: CFG.reinforceHpMult, dmgMult: CFG.reinforceDmgMult, summoned: true, commanderAlly: true });
+  inside.hp = 1; outside.hp = 1;
+  G.entities.push(inside, outside);
+  WH.windows.updateHelpful(1 / 60);
+  if (!(inside.hp > 1) || outside.hp !== 1 || G.P.hp !== Math.min(G.P.maxHp, 2 + CFG.helpHeal)) problems.push('commander-heal-window');
+
+  if (problems.length) {
+    console.error('sim.js: deterministic helpful-window checks failed: ' + problems.join(', '));
+    process.exit(1);
+  }
+  console.log('  helpful-window effects check: OK');
+}
+
+// Deterministic Commander reinforcement stat check: blue reinforcements have
+// 75% of base health and deal 75% of base damage with blue shots and contact.
+{
+  const WH = sim.win.WH, G = sim.G, CFG = WH.CFG;
+  const problems = [];
+  const hpMult = CFG.reinforceHpMult, dmgMult = CFG.reinforceDmgMult;
+  if (Math.abs(hpMult - 0.75) > 1e-12 || Math.abs(dmgMult - 0.75) > 1e-12) problems.push('reinf-config');
+  function fresh(id) {
+    WH.game.select(id || 'commander');
+    G.mode = 'play'; G.wins.length = 0; G.entities.length = 0; G.pending.length = 0;
+    G.blueShots.length = 0; G.redShots.length = 0; G.fx.length = 0; G.keys = {};
+    G.P.x = 900; G.P.y = 900; G.P.inv = 0;
+  }
+  fresh();
+  const blueShooter = WH.entity.makeEntity('shooter', 260, 100, true, { hpMult, dmgMult, summoned: true, commanderAlly: true });
+  const redTarget = WH.entity.makeEntity('crawler', 180, 100);
+  blueShooter.age = 2; blueShooter.shootT = 0; redTarget.age = 2;
+  G.entities.push(blueShooter, redTarget);
+  if (Math.abs(blueShooter.hp - CFG.shooterHp * hpMult) > 1e-12) problems.push('reinf-shooter-hp');
+  WH.entity.updateEntity(blueShooter, 1 / 60);
+  const shot = G.blueShots[G.blueShots.length - 1];
+  if (!shot || Math.abs(shot.dmg - CFG.blueShotDmg * dmgMult) > 1e-12) problems.push('reinf-shooter-dmg');
+
+  fresh();
+  const blueCrawler = WH.entity.makeEntity('crawler', 300, 100, true, { hpMult, dmgMult, summoned: true, commanderAlly: true });
+  const victim = WH.entity.makeEntity('crawler', 300 + blueCrawler.r + G.S * CFG.entityScale, 100);
+  blueCrawler.age = 2; victim.age = 2; victim.hp = 5;
+  G.entities.push(blueCrawler, victim);
+  if (Math.abs(blueCrawler.hp - CFG.crawlerHp * hpMult) > 1e-12) problems.push('reinf-crawler-hp');
+  WH.entity.updateEntity(blueCrawler, 1 / 60);
+  if (Math.abs((5 - victim.hp) - dmgMult) > 1e-12) problems.push('reinf-crawler-dmg');
+
+  fresh();
+  const normalBlue = WH.entity.makeEntity('shooter', 260, 100, true);
+  if (normalBlue.hp !== CFG.shooterHp || normalBlue.dmgMult !== 1) problems.push('normal-blue-stats');
+
+  if (problems.length) {
+    console.error('sim.js: Reinforcements stat scaling check failed: ' + problems.join(', '));
+    process.exit(1);
+  }
+  console.log('  reinforcement stat scaling check: OK');
+}
+
+// Deterministic faction targeting/combat check: red entities target the
+// nearest blue entity (player or blue unit), hit it with shots/contact,
+// and blue entities target/hit red entities. Blue deaths never add kills/XP.
+{
+  const WH = sim.win.WH, G = sim.G;
+  const problems = [];
+  function fresh() {
+    WH.game.reset();
+    G.mode = 'play'; G.wins.length = 0; G.entities.length = 0; G.pending.length = 0;
+    G.blueShots.length = 0; G.redShots.length = 0; G.fx.length = 0; G.keys = {};
+    G.P.x = 80; G.P.y = 100; G.P.inv = 0;
+  }
+  fresh();
+  G.P.x = 900; G.P.y = 900;
+  const blueShooter = WH.entity.makeEntity('shooter', 260, 100, true);
+  const red = WH.entity.makeEntity('shooter', 180, 100);
+  blueShooter.age = 2; blueShooter.shootT = 99; red.age = 2; red.shootT = 0;
+  G.entities.push(blueShooter, red);
+  WH.entity.updateEntity(red, 1 / 60);
+  WH.entity.updateEntity(blueShooter, 1 / 60);
+  if (red.target !== blueShooter || G.redShots.length !== 1 || !(G.redShots[0].vx > 0)) {
+    problems.push('red-targets-blue-nearest');
+  }
+  if (blueShooter.target !== red) problems.push('blue-targets-red-nearest');
+  G.redShots.length = 0;
+
+  const hpBefore = blueShooter.hp, killsBefore = G.kills, xpBefore = G.xp;
+  WH.projectiles.spawnRedShotAt(blueShooter.x - 8, blueShooter.y, 1, 0, red);
+  WH.projectiles.updateRedShots(1 / 60);
+  if (blueShooter.hp !== hpBefore - 1 || G.redShots.length !== 0) problems.push('red-shot-damages-blue');
+  blueShooter.hp = 1; blueShooter.invT = 0;
+  WH.entity.hurtBlue(blueShooter);
+  if (blueShooter.hp > 0 || G.kills !== killsBefore || G.xp !== xpBefore) problems.push('blue-death-no-reward');
+
+  fresh();
+  G.P.x = 900; G.P.y = 500;
+  const blueTarget = WH.entity.makeEntity('crawler', 300, 100, true);
+  const redCrawler = WH.entity.makeEntity('crawler', 280, 100);
+  blueTarget.age = 2; redCrawler.age = 2;
+  G.entities.push(blueTarget, redCrawler);
+  const blueHp = blueTarget.hp;
+  WH.entity.updateEntity(redCrawler, 1 / 60);
+  if (redCrawler.target !== blueTarget || blueTarget.hp !== blueHp - 1) problems.push('red-contact-blue');
+
+  fresh();
+  G.P.x = 900; G.P.y = 500;
+  const redTarget = WH.entity.makeEntity('crawler', 300, 100);
+  const blueCrawler = WH.entity.makeEntity('crawler', 280, 100, true);
+  redTarget.age = 2; blueCrawler.age = 2;
+  G.entities.push(redTarget, blueCrawler);
+  WH.entity.updateEntity(blueCrawler, 1 / 60);
+  if (blueCrawler.target !== redTarget || redTarget.hp !== 2) problems.push('blue-contact-red');
+
+  fresh();
+  G.P.x = 900; G.P.y = 500;
+  const redForAkimbo = WH.entity.makeEntity('crawler', 360, 100);
+  const blueAkimbo = WH.entity.makeEntity('akimbo', 300, 100, true);
+  redForAkimbo.age = 2; blueAkimbo.age = 2; blueAkimbo.shootT = 0;
+  G.entities.push(redForAkimbo, blueAkimbo);
+  WH.entity.updateEntity(blueAkimbo, 1 / 60);
+  if (G.blueShots.length !== 1 || G.redShots.length !== 0) problems.push('blue-akimbo-blue-shot');
+
+  // Red beamer beam stops at the first blue entity in its path without touching
+  // the far player, bursting square sparks and a light pulse at the contact point.
+  fresh();
+  const CFG = WH.CFG;
+  G.P.x = 900; G.P.y = 500;
+  const beamBlue = WH.entity.makeEntity('crawler', 300, 100, true);
+  const redBeamer = WH.entity.makeEntity('beamer', 100, 100);
+  beamBlue.age = 2; redBeamer.age = 2;
+  redBeamer.state = 'fire'; redBeamer.st = 0; redBeamer.ang = 0;
+  G.entities.push(beamBlue, redBeamer);
+  const beamBlueHp = beamBlue.hp;
+  WH.entity.updateEntity(redBeamer, 1 / 60);
+  if (beamBlue.hp !== beamBlueHp - 1 || redBeamer.state !== 'fire' || !redBeamer.beamHit ||
+      !(redBeamer.beamLen > 0 && redBeamer.beamLen < 600) ||
+      Math.abs(redBeamer.beamLen - (beamBlue.x - beamBlue.r - (redBeamer.x + redBeamer.r * 0.85))) > 0.01 ||
+      !G.fx.some(p => p.k === 'sq') || !G.fx.some(p => p.k === 'burst')) {
+    problems.push('red-beam-stops-at-blue-contact');
+  }
+  const beamFull = Math.hypot(G.W, G.H);
+  beamBlue.y = 400;
+  WH.entity.updateEntity(redBeamer, 1 / 60);
+  if (beamBlue.hp !== beamBlueHp - 1 || Math.abs(redBeamer.beamLen - beamFull) > 1e-9) {
+    problems.push('red-beam-extends-when-target-moves-out');
+  }
+  // When the blocked target is destroyed the beam also extends to full length.
+  fresh();
+  G.P.x = 900; G.P.y = 500;
+  const beamBlueDead = WH.entity.makeEntity('crawler', 300, 100, true);
+  beamBlueDead.hp = 1; beamBlueDead.age = 2;
+  const redBeamer2 = WH.entity.makeEntity('beamer', 100, 100);
+  redBeamer2.age = 2; redBeamer2.state = 'fire'; redBeamer2.st = 0; redBeamer2.ang = 0;
+  G.entities.push(beamBlueDead, redBeamer2);
+  WH.entity.updateEntity(redBeamer2, 1 / 60);
+  if (beamBlueDead.hp > 0 || redBeamer2.beamLen >= beamFull) problems.push('red-beam-clips-destroyed-target-first');
+  WH.entity.updateEntity(redBeamer2, 1 / 60);
+  if (Math.abs(redBeamer2.beamLen - beamFull) > 1e-9) problems.push('red-beam-extends-when-target-destroyed');
+  // Existing deterministic final-frame recovery check uses restarted beam.
+  fresh();
+  G.P.x = 900; G.P.y = 500;
+  const beamBlue2 = WH.entity.makeEntity('crawler', 300, 100, true);
+  const redBeamer3 = WH.entity.makeEntity('beamer', 100, 100);
+  beamBlue2.age = 2; redBeamer3.age = 2;
+  redBeamer3.state = 'fire'; redBeamer3.st = 0; redBeamer3.ang = 0;
+  G.entities.push(beamBlue2, redBeamer3);
+  const beamBlueHp2 = beamBlue2.hp;
+  WH.entity.updateEntity(redBeamer3, 1 / 60);
+  redBeamer3.st = CFG.beamTime - 0.001;
+  WH.entity.updateEntity(redBeamer3, 1 / 60);
+  if (beamBlue2.hp !== beamBlueHp2 - 1 || redBeamer3.state !== 'recover') problems.push('red-beam-damage-once-recover');
+
+  // Blue beamer beam stops at the first red entity and damages it once.
+  fresh();
+  G.P.x = 900; G.P.y = 500;
+  const beamRed = WH.entity.makeEntity('crawler', 300, 100);
+  const blueBeamer = WH.entity.makeEntity('beamer', 100, 100, true);
+  beamRed.age = 2; blueBeamer.age = 2;
+  blueBeamer.state = 'fire'; blueBeamer.st = 0; blueBeamer.ang = 0;
+  G.entities.push(beamRed, blueBeamer);
+  const beamRedHp = beamRed.hp;
+  WH.entity.updateEntity(blueBeamer, 1 / 60);
+  if (beamRed.hp !== beamRedHp - 1 || blueBeamer.state !== 'fire' || !blueBeamer.beamHit ||
+      !(blueBeamer.beamLen > 0 && blueBeamer.beamLen < 600) ||
+      !G.fx.some(p => p.k === 'sq') || !G.fx.some(p => p.k === 'burst')) {
+    problems.push('blue-beam-stops-at-red-contact');
+  }
+  blueBeamer.st = CFG.beamTime - 0.001;
+  WH.entity.updateEntity(blueBeamer, 1 / 60);
+  if (beamRed.hp !== beamRedHp - 1 || blueBeamer.state !== 'recover') problems.push('blue-beam-damage-once-recover');
+
+  if (problems.length) {
+    console.error('sim.js: deterministic faction checks failed: ' + problems.join(', '));
+    process.exit(1);
+  }
+  console.log('  red/blue faction targeting and combat check: OK');
+}
+
+// Deterministic Shifter kit checks: selection/HP, merged dash upgrade, speed,
+// Commander fire/size/aura, Gunner heavy AoE, Knight pulse, Necromancer
+// homing/conversion/decay/upgrades, and unit definition.
+{
+  const WH = sim.win.WH, G = sim.G, CFG = WH.CFG;
+  const problems = [];
+  function fresh(id) {
+    WH.game.select(id);
+    G.mode = 'play'; G.wins.length = 0; G.entities.length = 0; G.pending.length = 0;
+    G.blueShots.length = 0; G.redShots.length = 0; G.fx.length = 0; G.keys = {}; G.t = 0;
+    G.P.x = 100; G.P.y = 100; G.P.inv = 0; G.P.hp = G.P.maxHp; G.P.cd = 0; G.P.fire = 999;
+    G.mouse.x = 200; G.mouse.y = 100;
+  }
+  function bigWindow() {
+    G.wins.push(WH.windows.make(0, 0, G.W, G.H, 'live', 0, 30));
+  }
+
+  // Unit: 1 Unit = crawler diameter = 2 * S * entityScale.
+  if (Math.abs(WH.util.unit() - 2 * G.S * CFG.entityScale) > 1e-12) problems.push('unit');
+  // Base tuning: all starting HP -2 (5 -> 3) and base attack speed -25%.
+  if (CFG.hp !== 3) problems.push('base-hp');
+  if (Math.abs(CFG.fireEvery - 0.28 / 0.75) > 1e-12) problems.push('base-fire-interval');
+
+  // Base attack intervals and per-Shifter attack speed penalties.
+  fresh('vanilla'); G.P.fire = 0; WH.player.update(1 / 60);
+  if (Math.abs(G.P.fire - CFG.fireEvery) > 1e-9) problems.push('vanilla-fire-rate');
+  fresh('speedrunner'); G.P.fire = 0; WH.player.update(1 / 60);
+  if (Math.abs(G.P.fire - CFG.fireEvery) > 1e-9) problems.push('speedrunner-fire-rate');
+  fresh('necromancer'); G.P.fire = 0; WH.player.update(1 / 60);
+  if (Math.abs(G.P.fire - CFG.fireEvery / CFG.shifters.necroFireRateMult) > 1e-9) problems.push('necro-fire-rate');
+  fresh('gunner'); G.P.fire = 0; WH.player.update(1 / 60);
+  if (Math.abs(G.P.fire - CFG.fireEvery / CFG.shifters.gunnerFireRateMult) > 1e-9) problems.push('gunner-fire-rate');
+  fresh('knight'); G.P.fire = 0; WH.player.update(1 / 60);
+  if (Math.abs(G.P.fire - CFG.fireEvery / CFG.shifters.knightFireRateMult) > 1e-9) problems.push('knight-fire-rate');
+
+  // Heal plus particle: one fully solid plus per heal, same color as healed
+  // entity, 30% larger size range 0.26-0.65 Units.
+  fresh('commander');
+  const plusUnit = WH.util.unit();
+  if (CFG.healPlusCount !== 1 || Math.abs(CFG.healPlusMin - 0.26) > 1e-12 ||
+      Math.abs(CFG.healPlusMax - 0.65) > 1e-12) problems.push('heal-plus-config');
+  const allyHurt = WH.entity.makeEntity('crawler', G.P.x + 20, G.P.y, true,
+    { hpMult: 0.75, dmgMult: 0.75, summoned: true, commanderAlly: true });
+  allyHurt.hp = 1; G.entities.push(allyHurt); G.fx.length = 0;
+  WH.entity.healBlue(allyHurt, 0.5);
+  let healPlus = G.fx.filter(p => p.k === 'plus');
+  if (healPlus.length !== 1 || healPlus.some(p => p.c !== WH.pal(true).body ||
+      p.s < CFG.healPlusMin * plusUnit - 1e-9 || p.s > CFG.healPlusMax * plusUnit + 1e-9)) {
+    problems.push('heal-plus-blue');
+  }
+  G.fx.length = 0;
+  WH.fx.plusBurst(50, 50, WH.pal(false).body);
+  healPlus = G.fx.filter(p => p.k === 'plus');
+  if (healPlus.length !== 1 || healPlus.some(p => p.c !== WH.pal(false).body ||
+      p.s < 0.26 * plusUnit - 1e-9 || p.s > 0.65 * plusUnit + 1e-9)) {
+    problems.push('heal-plus-red');
+  }
+
+  // Speedrunner-only upgrade raises the relative weight of Extra Dash windows.
+  fresh('speedrunner');
+  const speedUp = WH.xp.UPGRADES.find(u => u.id === 'extraDashRate');
+  if (!speedUp || speedUp.only !== 'speedrunner') problems.push('speedrunner-dash-upgrade');
+  else {
+    const savedRandom = sim.math.random;
+    const rollAt = frac => {
+      let n = 0;
+      sim.math.random = () => (n++ === 0 ? 0 : frac);          // pass helpful chance, fixed pick
+      return WH.windows.make(0, 0, 10, 10, 'live', 0, 1, false).help;
+    };
+    const before = rollAt(0.67);                               // base 0.8 weight -> Bonus XP
+    speedUp.apply();
+    const after = rollAt(0.67);                                // 1.2 weight -> Extra Dash
+    sim.math.random = savedRandom;
+    if (G.U.extraDashRate !== 1 || before !== 'bonusXp' || after !== 'extraDash') {
+      problems.push('speedrunner-dash-rate');
+    }
+  }
+
+  // Merged dash upgrade: one upgrade, no dashKb; attack and knockback both scale.
+  if (WH.xp.UPGRADES.some(u => u.id === 'dashKb') || !WH.xp.UPGRADES.some(u => u.id === 'dashAtk')) problems.push('dash-merged-pool');
+  if ('dashKb' in G.U) problems.push('dashKb-state');
+
+  // Vanilla/Speedrunner HP and Speedrunner 25% movement bonus.
+  fresh('vanilla'); bigWindow(); G.keys.KeyD = true;
+  const vx0 = G.P.x;
+  WH.player.update(1 / 60);
+  const vMove = G.P.x - vx0;
+  fresh('speedrunner'); bigWindow(); G.keys.KeyD = true;
+  const sx0 = G.P.x;
+  WH.player.update(1 / 60);
+  const sMove = G.P.x - sx0;
+  if (G.P.maxHp !== CFG.hp + CFG.shifters.speedrunnerHpMod) problems.push('speedrunner-hp');
+  if (Math.abs(sMove / vMove - CFG.shifters.speedrunnerSpeedMult) > 0.001) problems.push('speedrunner-speed');
+
+  // Knight: +2 HP, Dash strike owned, aim-forward tangent AoE hits in front,
+  // knocks back, clears red bullets inside, and leaves behind untouched.
+  fresh('knight');
+  if (G.P.maxHp !== CFG.hp + CFG.shifters.knightHpBonus || G.U.dashAtk !== 1) problems.push('knight-start');
+  if (Math.abs(CFG.shifters.knightFireRateMult - 0.5) > 1e-12 ||
+      Math.abs(CFG.shifters.knightAoeRadius - 1.4) > 1e-12 ||
+      Math.abs(CFG.shifters.knightSizeMult - 1.3) > 1e-12) problems.push('knight-config');
+  const unit = WH.util.unit();
+  const basePlayerR = G.S * CFG.playerR, knightPlayerR = WH.player.radius();
+  if (Math.abs(knightPlayerR / basePlayerR - 1.3) > 1e-12) problems.push('knight-hitbox-size');
+  const kR = CFG.shifters.knightAoeRadius * unit, pr = knightPlayerR;
+  const kcx = G.P.x + (kR + pr), kcy = G.P.y;
+  G.P.fire = 0; G.mouse.x = G.P.x + 100; G.mouse.y = G.P.y;
+  const kFront = WH.entity.makeEntity('crawler', kcx + kR * 0.4, kcy);
+  const kBack = WH.entity.makeEntity('crawler', G.P.x - 40, G.P.y);
+  kFront.hp = kFront.hpMax = 10; kBack.hp = kBack.hpMax = 10;
+  const kBullet = { x: kcx, y: kcy, vx: 0, vy: 0 };
+  G.entities.push(kFront, kBack); G.redShots.push(kBullet);
+  WH.player.update(1 / 60);
+  if (!(kFront.hp < 10) || kBack.hp !== 10 || !(kFront.kvx > 0) || G.redShots.length !== 0) problems.push('knight-pulse');
+  // Knight base size is 1.4 Units (2 reduced by 30%) plus a Knight-only size upgrade.
+  if (Math.abs(CFG.shifters.knightAoeRadius - 1.4) > 1e-12) problems.push('knight-base-size');
+  const knightUp = WH.xp.UPGRADES.find(u => u.id === 'knightSize');
+  if (!knightUp || knightUp.only !== 'knight') problems.push('knight-size-upgrade');
+  else {
+    const kr0 = WH.player.knightRadius();
+    knightUp.apply();
+    const kr1 = WH.player.knightRadius();
+    if (!(kr1 > kr0) || Math.abs(kr1 / kr0 - (1 + CFG.shifters.knightAoeStep)) > 1e-12) {
+      problems.push('knight-size-scale');
+    }
+  }
+  fresh('knight');
+  G.U.knightSize = 1;
+  const kR2 = WH.player.knightRadius(), pr2 = WH.player.radius();
+  const kcx2 = G.P.x + (kR2 + pr2), kcy2 = G.P.y;
+  G.P.fire = 0; G.mouse.x = G.P.x + 100; G.mouse.y = G.P.y;
+  const kFar2 = WH.entity.makeEntity('crawler', kcx2 + kR2 * 0.9, kcy2);
+  kFar2.hp = kFar2.hpMax = 10;
+  G.entities.push(kFar2);
+  WH.player.update(1 / 60);
+  if (!(kFar2.hp < 10)) problems.push('knight-size-pulse');
+
+  // Knight dash-attack reach scales 1:1 with the 30%-larger entity size.
+  fresh('knight');
+  const kReach = WH.player.radius() * CFG.dashRangeMult;
+  if (Math.abs(kReach / (basePlayerR * CFG.dashRangeMult) - 1.3) > 1e-12) problems.push('knight-dash-reach-scale');
+  G.P.dashActive = true; G.P.dashN = 1; G.P.dx = 1; G.P.dy = 0;
+  const kCrawlerR = G.S * CFG.entityScale;
+  const dHit = WH.entity.makeEntity('crawler', G.P.x + kCrawlerR + kReach * 0.98, G.P.y);
+  const dMiss = WH.entity.makeEntity('crawler', G.P.x + kCrawlerR + kReach * 1.02, G.P.y + G.S * 5);
+  dHit.hp = dHit.hpMax = 10; dMiss.hp = dMiss.hpMax = 10;
+  G.entities.push(dHit, dMiss);
+  WH.entity.updateEntity(dHit, 0); WH.entity.updateEntity(dMiss, 0);
+  if (!(dHit.hp < 10) || dMiss.hp !== 10) problems.push('knight-dash-reach');
+
+  // Commander: 50% slower fire, no bullet-size buff, proximity aura.
+  fresh('commander');
+  if ('commanderShotScale' in CFG.shifters) problems.push('commander-shot-scale-config');
+  G.P.fire = 0; G.mouse.x = G.P.x + 300; G.mouse.y = G.P.y;
+  WH.player.update(1 / 60);
+  const cShot = G.blueShots[G.blueShots.length - 1];
+  if (!cShot || cShot.scale !== 1 ||
+      Math.abs(G.P.fire - CFG.fireEvery * CFG.shifters.commanderFireSlowMult) > 1e-9) problems.push('commander-fire-shot');
+  fresh('commander');
+  const auraIn = WH.entity.makeEntity('crawler', G.P.x + unit, G.P.y, true, { hpMult: 0.75, dmgMult: 0.75, summoned: true, commanderAlly: true });
+  const auraOut = WH.entity.makeEntity('crawler', G.P.x + unit * (CFG.shifters.commanderAuraRadius + 2), G.P.y, true, { hpMult: 0.75, dmgMult: 0.75, summoned: true, commanderAlly: true });
+  auraIn.hp = auraOut.hp = 1;
+  G.entities.push(auraIn, auraOut);
+  WH.entity.commanderAura(1);
+  if (Math.abs((auraIn.hp - 1) - CFG.shifters.commanderAuraHeal) > 1e-9 || auraOut.hp !== 1) problems.push('commander-aura');
+  if (Math.abs(CFG.shifters.commanderAuraHeal - 1 / 3) > 1e-12) problems.push('commander-aura-rate');
+
+  // Gunner: every 5th player shot is a heavy AoE; detonation radius = 2 Units.
+  fresh('gunner');
+  G.P.fire = 0; G.mouse.x = G.P.x + 300; G.mouse.y = G.P.y;
+  let sawHeavy = -1;
+  for (let i = 1; i <= 5; i++) {
+    G.blueShots.length = 0; G.P.fire = 0;
+    WH.player.update(1 / 60);
+    const shot = G.blueShots[G.blueShots.length - 1];
+    if (shot && shot.heavy) sawHeavy = i;
+  }
+  if (sawHeavy !== 5) problems.push('gunner-every-5th');
+  fresh('gunner');
+  G.blueShots.length = 0;
+  const gx = 400, gy = 200, gR = CFG.shifters.gunnerHeavyRadius * unit;
+  const gNear = WH.entity.makeEntity('crawler', gx + gR * 0.5, gy);
+  const gFar = WH.entity.makeEntity('crawler', gx + gR + unit * 2, gy);
+  gNear.hp = gNear.hpMax = 20; gFar.hp = gFar.hpMax = 20;
+  G.entities.push(gNear, gFar);
+  WH.projectiles.detonateHeavyShot({ x: gx, y: gy });
+  if (!(gNear.hp < 20) || gFar.hp !== 20 || !(gNear.kvx > 0)) problems.push('gunner-heavy-aoe');
+
+  // Necromancer: homing shot turns toward nearest red (halved homing
+  // strength), 5 degree spread, 0.75s bullet lifetime; kills raise blue allies
+  // at 0.75x base max HP; ally drains max HP per second based on lifetime;
+  // upgrades extend lifetime by 0.3s and boost ally health/speed/damage.
+  if (Math.abs(CFG.shifters.necroHomeTurn - 1) > 1e-12 ||
+      Math.abs(CFG.shifters.necroSpreadDeg - 5) > 1e-12 ||
+      Math.abs(CFG.shifters.necroShotLife - 0.75) > 1e-12 ||
+      Math.abs(CFG.shifters.necroAllyBaseHpMult - 0.75) > 1e-12) {
+    problems.push('necro-config');
+  }
+  fresh('necromancer');
+  WH.projectiles.spawnPlayerShot(100, 100, 1, 0, 0, { homing: true });
+  const homeRed = WH.entity.makeEntity('crawler', 300, 20);
+  G.entities.push(homeRed);
+  WH.projectiles.updateBlueShots(0.05);
+  if (!G.blueShots.length || !(G.blueShots[0].vy < 0)) problems.push('necro-homing');
+  else {
+    const turn = Math.atan2(G.blueShots[0].vy, G.blueShots[0].vx);
+    if (Math.abs(turn + CFG.shifters.necroHomeTurn * 0.05) > 1e-6) problems.push('necro-homing-turn');
+  }
+
+  fresh('necromancer');
+  G.P.fire = 0; G.mouse.x = G.P.x + 100; G.mouse.y = G.P.y; G.blueShots.length = 0;
+  const savedRandom = sim.math.random;
+  sim.math.random = () => 0;
+  WH.player.update(1 / 60);
+  sim.math.random = savedRandom;
+  const necroShot = G.blueShots[G.blueShots.length - 1];
+  if (!necroShot) problems.push('necro-shot-missing');
+  else {
+    const shotAng = Math.atan2(necroShot.vy, necroShot.vx);
+    const wantOff = (CFG.shifters.necroSpreadDeg * Math.PI / 180) / 2;
+    if (Math.abs(Math.abs(shotAng) - wantOff) > 1e-6) problems.push('necro-spread');
+    if (Math.abs(necroShot.life - CFG.shifters.necroShotLife) > 1e-12) problems.push('necro-life');
+    WH.projectiles.updateBlueShots(0.5);
+    if (G.blueShots.length !== 1) problems.push('necro-life-early');
+    G.fx.length = 0;
+    WH.projectiles.updateBlueShots(CFG.shifters.necroShotLife - 0.5 + 0.01);
+    if (G.blueShots.length !== 0) problems.push('necro-life-expire');
+    const minis = G.fx.filter(p => p.k === 'mini');
+    if (!minis.length || minis.length > 4 || minis.some(p => !(p.l > 0 && p.l <= p.l0))) {
+      problems.push('necro-expire-particles');
+    }
+    const miniS = G.S, miniLo = 0.035 * miniS * 1.5, miniHi = 0.065 * miniS * 1.5;
+    const spLo = 0.2 * miniS * 1.25, spHi = 0.7 * miniS * 1.25;
+    if (minis.some(p => p.s < miniLo - 1e-9 || p.s > miniHi + 1e-9)) problems.push('expire-size');
+    if (minis.some(p => {
+      const sp = Math.hypot(p.vx, p.vy);
+      return sp < spLo - 1e-9 || sp > spHi + 1e-9;
+    })) problems.push('expire-spacing');
+  }
+
+  fresh('necromancer');
+  const victim = WH.entity.makeEntity('crawler', 300, 100);
+  G.entities.push(victim);
+  const killsBefore = G.kills;
+  WH.entity.hurtRed(victim, 99);
+  const baseAllyHp = CFG.crawlerHp * CFG.shifters.necroAllyBaseHpMult * WH.shifters.allyHpMult();
+  if (!victim.blue || !victim.necroAlly || Math.abs(victim.hp - baseAllyHp) > 1e-12 ||
+      Math.abs(victim.hpMax - baseAllyHp) > 1e-12 || G.kills !== killsBefore + 1) problems.push('necro-raise');
+  const lifeBase = WH.shifters.allyLife();
+  if (Math.abs(lifeBase - CFG.shifters.necroLife) > 1e-12) problems.push('necro-life-base');
+  const hpBeforeDecay = victim.hp;
+  WH.entity.updateEntity(victim, 1);
+  const expectedDrain = victim.hpMax / lifeBase;
+  if (Math.abs((hpBeforeDecay - victim.hp) - expectedDrain) > 1e-6) problems.push('necro-decay');
+  const lifeUp = WH.xp.UPGRADES.find(u => u.id === 'necroLife');
+  const hasteUp = WH.xp.UPGRADES.find(u => u.id === 'allyHaste');
+  const hpUp = WH.xp.UPGRADES.find(u => u.id === 'allyHp');
+  if (!lifeUp || !hasteUp || !hpUp || lifeUp.only !== 'necromancer') problems.push('necro-upgrades');
+  else {
+    lifeUp.apply();
+    if (Math.abs(WH.shifters.allyLife() - (CFG.shifters.necroLife + 0.3)) > 1e-12) problems.push('necro-life-step');
+    const hp0 = victim.hpMax, sp0 = victim.speedMult, dm0 = victim.dmgMult;
+    hpUp.apply(); hasteUp.apply();
+    if (!(victim.hpMax > hp0) || !(victim.speedMult > sp0) || !(victim.dmgMult > dm0)) problems.push('necro-ally-upgrades');
+  }
+  if (!WH.xp.UPGRADES.some(u => u.id === 'allyCount' && u.only === 'commander') ||
+      !WH.xp.UPGRADES.some(u => u.id === 'allyTier' && u.only === 'commander')) problems.push('commander-upgrades');
+  if (!WH.xp.UPGRADES.some(u => u.id === 'knightSize' && u.only === 'knight')) problems.push('knight-upgrade-pool');
+
+  if (problems.length) {
+    console.error('sim.js: deterministic Shifter checks failed: ' + problems.join(', '));
+    process.exit(1);
+  }
+  console.log('  Shifter kits / upgrades / units check: OK');
+  WH.game.select('vanilla'); G.mode = 'play';
+}
+
+// Deterministic cap/XP/HUD check: +50% red-entity cap ramp, 10% reduced XP
+// drops, and the HUD's eligible red-entity count / cap readout.
+{
+  const WH = sim.win.WH, G = sim.G, CFG = WH.CFG;
+  const problems = [];
+  WH.game.select('vanilla'); G.mode = 'play';
+  if (Math.abs(CFG.capStart - 7.5) > 1e-9 || Math.abs(CFG.capEnd - 30) > 1e-9) problems.push('cap-config');
+  if (Math.abs(CFG.xpDropMult - 0.9) > 1e-9) problems.push('xp-mult-config');
+  if (Math.abs(WH.xp.dropFor('crawler') - 0.9) > 1e-9 ||
+      Math.abs(WH.xp.dropFor('dasher') - 1.8) > 1e-9) problems.push('xp-drop-reduced');
+
+  WH.game.reset();
+  G.mode = 'play'; G.wins.length = 0; G.entities.length = 0; G.pending.length = 0;
+  G.blueShots.length = 0; G.redShots.length = 0; G.fx.length = 0; G.t = 0;
+  if (WH.difficulty.redCap() !== 8) problems.push('cap-start');
+  G.t = CFG.rampSeconds;
+  if (WH.difficulty.redCap() !== 30) problems.push('cap-end');
+  G.t = 0;
+  const red = WH.entity.makeEntity('crawler', 200, 100);
+  const blue = WH.entity.makeEntity('crawler', 300, 100, true);
+  red.age = 2; blue.age = 2;
+  G.entities.push(red, blue);
+  G.pending.push({ type: 'dasher', x: 400, y: 100, t: 0.5, dur: 1.1 });
+  WH.hud.update();
+  if (WH.dom.hCap.textContent !== '2 / 8') problems.push('hud-cap:"' + WH.dom.hCap.textContent + '"');
+
+  if (problems.length) {
+    console.error('sim.js: deterministic cap/XP/HUD check failed: ' + problems.join(', '));
+    process.exit(1);
+  }
+  console.log('  cap (+50%) / XP (-10%) / HUD cap display check: OK');
 }
 
 // Deterministic checks of the level-gated picker thresholds (skip on patched variants).
@@ -354,15 +964,15 @@ if (!isBeamerVariant && !isAkimboVariant) {
   const WH = sim.win.WH;
   const G = sim.G;
   const prevRandom = sim.math.random;
-  const saved = { lvl: G.lvl, enemies: G.enemies, pending: G.pending };
-  function pickAt(lvl, r, enemies, pending) {
-    G.lvl = lvl; G.enemies = enemies || []; G.pending = pending || [];
+  const saved = { lvl: G.lvl, entities: G.entities, pending: G.pending };
+  function pickAt(lvl, r, entities, pending) {
+    G.lvl = lvl; G.entities = entities || []; G.pending = pending || [];
     sim.math.random = () => r;
     return WH.spawner.pickType();
   }
   const failures = [];
-  function expect(lvl, r, want, enemies, pending) {
-    const got = pickAt(lvl, r, enemies, pending);
+  function expect(lvl, r, want, entities, pending) {
+    const got = pickAt(lvl, r, entities, pending);
     if (got !== want) failures.push('L' + lvl + ' r=' + r + ' -> ' + got + ' (want ' + want + ')');
   }
   expect(1, 0.99, 'crawler');
@@ -376,7 +986,7 @@ if (!isBeamerVariant && !isAkimboVariant) {
   expect(4, 0.95, 'crawler', [{ type: 'beamer' }, { type: 'beamer' }]);
   expect(4, 0.10, 'akimbo', [{ type: 'beamer' }], [{ type: 'beamer' }]);
   sim.math.random = prevRandom;
-  G.lvl = saved.lvl; G.enemies = saved.enemies; G.pending = saved.pending;
+  G.lvl = saved.lvl; G.entities = saved.entities; G.pending = saved.pending;
   if (failures.length) {
     console.error('sim.js: spawner level-gate check failed:\n  ' + failures.join('\n  '));
     process.exit(1);
@@ -399,4 +1009,85 @@ if (isGunnerVariant && (stats.gunnerSpawned === 0 || stats.gunnerAimFrames === 0
     stats.gunnerSpawned + ', aimFrames=' + stats.gunnerAimFrames + ', fireFrames=' +
     stats.gunnerFireFrames + ', ovalFrames=' + stats.gunnerOvalFrames + ')');
   process.exit(1);
+}
+
+// Deterministic selection / death transition check: R immediately returns to
+// selection (C does nothing), death freezes 1s then spirals away individually
+// for 2s (no shape rotation) into an expanding (.7s) gray-window selection
+// screen, and picking a Shifter shrinks the selection screen away over 0.5s.
+{
+  const WH = sim.win.WH, G = sim.G, CFG = WH.CFG, dom = WH.dom;
+  const problems = [];
+  if (!/class="select-win"/.test(html)) problems.push('select-window-markup');
+  if (Math.abs(CFG.deathPause - 1) > 1e-9 || Math.abs(CFG.deathCollapse - 2) > 1e-9 ||
+      Math.abs(CFG.selectExpand - 0.7) > 1e-9) problems.push('death-timing-doubled');
+  function step(seconds) {
+    const n = Math.max(1, Math.ceil(seconds * 60 - 1e-6));
+    for (let i = 0; i < n; i++) { sim.advance(1000 / 60); sim.frame(); }
+  }
+  dom.select.hidden = true; dom.select.className = 'select';
+  G.selectPhase = null; G.selectT = 0;
+  WH.game.select('vanilla');
+  G.mode = 'play'; G.wins.length = 0; G.entities.length = 0; G.fx.length = 0;
+  G.t = 5; G.P.inv = 0; G.P.hp = 1; G.P.shield = false;
+
+  // C no longer opens character select.
+  sim.keyDown('KeyC'); sim.keyUp('KeyC');
+  if (G.mode !== 'play') problems.push('C-removed');
+
+  // Lethal hit freezes gameplay for the death pause (mode over, G.t unchanged).
+  const died = WH.player.hurt('contact', null);
+  if (!died || G.mode !== 'over' || G.deathT !== 0) problems.push('death-start');
+  const tDeath = G.t;
+  step(CFG.deathPause - 0.1);
+  if (G.mode !== 'over' || G.t !== tDeath) problems.push('death-freeze');
+  step(0.2);
+  if (G.mode !== 'over' || G.t !== tDeath) problems.push('death-collapse-frozen');
+
+  // Death spiral moves each element's x/y independently with no rotation field.
+  const savedDeathT = G.deathT;
+  G.deathT = CFG.deathPause + CFG.deathCollapse * 0.5;
+  const dp1 = WH.game.deathPlace(100, 100), dp2 = WH.game.deathPlace(860, 500);
+  if (!(Math.hypot(dp1.x - G.W / 2, dp1.y - G.H / 2) < Math.hypot(100 - G.W / 2, 100 - G.H / 2)) ||
+      !(dp1.scale > 0 && dp1.scale < 1) || 'rot' in dp1 || 'rot' in dp2) {
+    problems.push('death-spiral-shape');
+  }
+  const angDelta = (px, py, dp) => {
+    const a0 = Math.atan2(py - G.H / 2, px - G.W / 2);
+    const a1 = Math.atan2(dp.y - G.H / 2, dp.x - G.W / 2);
+    return Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
+  };
+  const d1 = angDelta(100, 100, dp1), d2 = angDelta(860, 500, dp2);
+  if (Math.abs(d1 - d2) < 1e-6) problems.push('death-spiral-not-rigid');
+  G.deathT = savedDeathT;
+  step(CFG.deathCollapse - 0.1 + 0.05);
+  if (G.mode !== 'select' || dom.select.hidden || dom.select.className.indexOf('expand') < 0) {
+    problems.push('death-to-expanding-select');
+  }
+
+  // Expansion finishes, then selecting a Shifter shrinks the screen over 0.5s.
+  step(CFG.selectExpand + 0.05);
+  if (G.mode !== 'select' || dom.select.className !== 'select') problems.push('select-expanded');
+  sim.keyDown('Digit1'); sim.keyUp('Digit1');
+  if (G.mode !== 'ready' || dom.select.hidden || dom.select.className.indexOf('shrink') < 0) {
+    problems.push('select-shrink-start');
+  }
+  step(CFG.selectShrink - 0.1);
+  if (dom.select.hidden) problems.push('select-shrink-early');
+  step(0.2);
+  if (!dom.select.hidden) problems.push('select-shrink-done');
+
+  // R from play immediately shows the selection screen and resets the run.
+  G.mode = 'play'; G.t = 12;
+  sim.keyDown('KeyR'); sim.keyUp('KeyR');
+  if (G.mode !== 'select' || dom.select.hidden || G.t !== 0 ||
+      dom.select.className !== 'select' || G.selectPhase !== null) {
+    problems.push('R-to-select');
+  }
+
+  if (problems.length) {
+    console.error('sim.js: selection/death transition check failed: ' + problems.join(', '));
+    process.exit(1);
+  }
+  console.log('  selection/death transition + R-to-select check: OK');
 }

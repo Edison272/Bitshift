@@ -1,12 +1,16 @@
 /* windows.js — owns the window/platform model: creation, size + uniform
  * placement (slightly clustered, <= half-width overlap, low-HP adjacency),
- * spawn timer + immediate refill to the normal window cap (red enemy windows
- * are extra and never consume the cap), helpful teal windows (heal/shield/
- * haste/freeze trap), tele -> live -> blink -> dead lifecycle, blink safety
- * rule, red-window enemy telegraphs, platform support check and window drawing.
- * Reads: WH.G { wins, pending, enemies, t, lastBlink, spawnT, P, W, H, S },
+ * spawn timer + immediate refill to the normal window cap (red windows are
+ * extra and never consume the cap), helpful teal windows rolled from the
+ * current Shifter's pool (heal/bonusXp plus extraDash/haste/reinforce;
+ * consumed helpers revert to gray), tele -> live
+ * -> blink -> dead lifecycle, blink safety rule, red-window rune telegraphs,
+ * platform support check (player counts as supported/inside when any part of
+ * its hitbox circle overlaps a live/blink window rect, not just its center)
+ * and window drawing.
+ * Reads: WH.G { wins, pending, entities, t, lastBlink, spawnT, P, W, H, S },
  *        WH.CFG, WH.util, WH.COL, WH.dom.ctx, WH.difficulty, WH.player.dashDistance,
- *        WH.spawner.pickType, WH.fx.plusBurst.
+ *        WH.spawner.pickType, WH.fx.plusBurst/explode, WH.entity.makeEntity.
  * Exposes: WH.windows { make, randSize, place, spawnWindow, updateSpawnTimer,
  *          updateHelpful, update, canBlink, supported, draw }.
  */
@@ -18,25 +22,48 @@
   const { rand, lerp, TAU, mix, rectGap, overlapFrac } = WH.util;
   const ctx = WH.dom.ctx;
   const COL = WH.COL;
-  const HELP_TYPES = ['heal', 'shield', 'haste', 'freeze'];
-  const HELP_LABELS = { heal: 'Heal', shield: 'Shield', haste: 'Haste', freeze: 'Freeze Trap' };
+  const HELP_LABELS = {
+    heal: 'Heal', bonusXp: 'Bonus XP', extraDash: 'Extra Dash',
+    shield: 'Shield', haste: 'Haste', freeze: 'Freeze Trap', reinforce: 'Reinforcements'
+  };
 
+  // Effective helper weight: base CFG weight, with the Speedrunner-only
+  // upgrade scaling Extra Dash weight by +CFG.shifters.speedrunnerDashRateStep
+  // per stack.
+  function helpWeight(h) {
+    const weights = CFG.helperWeights || {};
+    let w = weights[h] == null ? 1 : weights[h];
+    if (h === 'extraDash' && G.U && G.U.extraDashRate) {
+      w *= 1 + (CFG.shifters.speedrunnerDashRateStep || 0) * G.U.extraDashRate;
+    }
+    return w;
+  }
+
+  // Roll a helpful-window type from the current Shifter's pool using effective weights.
   function rollHelp(red) {
     if (red || Math.random() >= CFG.helpfulChance) return null;
-    return HELP_TYPES[(Math.random() * HELP_TYPES.length) | 0];
+    const pool = (WH.shifters && WH.shifters.current().helpers) || ['heal', 'bonusXp'];
+    let total = 0;
+    for (const h of pool) total += helpWeight(h);
+    let r = Math.random() * total;
+    for (const h of pool) {
+      r -= helpWeight(h);
+      if (r < 0) return h;
+    }
+    return pool[pool.length - 1];
   }
 
   function make(x, y, w, h, phase, teleDur, liveDur, red, helpOverride) {
     const help = red ? null : (helpOverride !== undefined ? helpOverride : rollHelp(false));
     return {
       x, y, w, h, phase, age: 0, teleDur, liveDur, blinkDur: CFG.blink,
-      red: !!red, enemy: !!red, help, used: false, fade: 0
+      red: !!red, redOrigin: !!red, help, used: false, fade: 0
     };
   }
 
   function normalCount() {
     let n = 0;
-    for (const w of G.wins) if (!w.enemy) n++;
+    for (const w of G.wins) if (!w.redOrigin) n++;
     return n;
   }
 
@@ -93,10 +120,10 @@
     win.blinkDur = lerp(CFG.blink, CFG.blinkEnd, k);
     G.wins.push(win);
     if (red) {
-      // enemies are outlined inside the window while it telegraphs, and drop in when it goes live
-      let n = Math.round(lerp(CFG.redEnemiesStart, CFG.redEnemiesEnd, k) + rand(-0.5, 0.5));
-      n = Math.max(1, Math.min(n, WH.difficulty.enemyRoom()));
-      const r = G.S * CFG.enemyScale, barH = Math.max(8, G.S * 0.45);
+      // Red entities are outlined inside the window while it telegraphs, then drop in when it goes live.
+      let n = Math.round(lerp(CFG.redSpawnStart, CFG.redSpawnEnd, k) + rand(-0.5, 0.5));
+      n = Math.max(1, Math.min(n, WH.difficulty.redRoom()));
+      const r = G.S * CFG.entityScale, barH = Math.max(8, G.S * 0.45);
       for (let i = 0; i < n; i++) {
         G.pending.push({
           type: WH.spawner.pickType(), t: 0, dur: win.teleDur,
@@ -116,7 +143,7 @@
     const c = place(CFG.overlapMax);
     if (!c) return false;
     addWindow(c, false, k);
-    if (G.t > CFG.redAfter && WH.difficulty.enemyRoom() >= 1 &&
+    if (G.t > CFG.redAfter && WH.difficulty.redRoom() >= 1 &&
         Math.random() < lerp(CFG.redStart, CFG.redEnd, k)) {
       const rc = place(CFG.overlapMax);
       if (rc) addWindow(rc, true, k);
@@ -127,7 +154,7 @@
   // Keep the map at the normal window cap: any deficit (normal window expired
   // or target rose) is refilled immediately instead of waiting for the next
   // spawn tick; the faster spawn timer still drives regular attempts. Red
-  // enemy windows spawn as extras alongside refills and are never counted.
+  // windows spawn as extras alongside refills and are never counted.
   function updateSpawnTimer(dt, k) {
     G.spawnT -= dt;
     if (G.spawnT <= 0) {
@@ -151,49 +178,114 @@
     return x >= w.x && x <= w.x + w.w && y >= w.y && y <= w.y + w.h;
   }
 
-  function supported() {
-    const P = G.P;
-    return G.wins.some(w => (w.phase === 'live' || w.phase === 'blink') && pointInWin(P.x, P.y, w));
+  // Circle-vs-rect overlap: the player counts as touching/standing on a window
+  // when any part of their hitbox circle overlaps the window rect (so narrow
+  // cracks between overlapping windows do not drop support mid-step).
+  function circleTouchesWin(x, y, r, w) {
+    const nx = Math.max(w.x, Math.min(x, w.x + w.w));
+    const ny = Math.max(w.y, Math.min(y, w.y + w.h));
+    const dx = x - nx, dy = y - ny;
+    return dx * dx + dy * dy <= r * r;
   }
 
-  // Apply helpful-window effects for the current frame. All buffs arm once on
-  // first entry: Heal/Shield trigger immediately, Freeze queues a trap, and
-  // Haste stays active for the rest of that window's lifetime (live + blink)
-  // even if the player steps off it. An activated freeze trap remains queued
-  // even if its window expires, then freezes every enemy inside its rect when
-  // the delay elapses for freezeDuration seconds.
+  function playerTouchesWin(w) {
+    const P = G.P;
+    return circleTouchesWin(P.x, P.y, WH.player.radius(), w);
+  }
+
+  function supported() {
+    return G.wins.some(w => (w.phase === 'live' || w.phase === 'blink') && playerTouchesWin(w));
+  }
+
+  // Apply helpful-window effects for the current frame. Every helper arms once
+  // on first entry and consumes the window, reverting it to normal gray:
+  // Heal (+2 HP and, for Commander, heals blue reinforcements in the rect),
+  // Bonus XP, Extra Dash (cooldown -> 0), Haste (+35% attack speed for 3s),
+  // and Reinforcements (Commander spawns 2-3 + count-upgrade blue crawlers at
+  // 75% base stats). Legacy Shield/Freeze branches remain unreachable.
+  // Commander reinforcement types by upgrade tier: shooters are always the
+  // most common improved type, followed by dashers, akimbos, and beamers
+  // (rarest). Tier 0 is crawlers only.
+  function commanderTypeWeights(tier) {
+    const t = Math.max(0, tier || 0);
+    if (t === 0) return { crawler: 1 };
+    return {
+      crawler: Math.max(0.1, 0.35 - 0.05 * t),
+      shooter: 0.45 + 0.10 * t,
+      dasher: 0.12 + 0.05 * t,
+      akimbo: 0.06 + 0.04 * t,
+      beamer: 0.02 + 0.025 * t
+    };
+  }
+
+  function pickCommanderType() {
+    const weights = commanderTypeWeights(G.U.allyTier || 0), types = Object.keys(weights);
+    let total = 0;
+    for (const k of types) total += weights[k];
+    let r = Math.random() * total;
+    for (const k of types) { r -= weights[k]; if (r < 0) return k; }
+    return 'crawler';
+  }
+
+  function spawnReinforcements(w) {
+    const S = G.S, r = S * CFG.entityScale, pad = r * 1.3;
+    const barH = Math.max(8, S * 0.45);
+    const x0 = w.x + Math.min(pad, w.w / 2), x1 = w.x + w.w - Math.min(pad, w.w / 2);
+    const y0 = w.y + Math.min(barH + pad, w.h / 2), y1 = w.y + w.h - Math.min(pad, w.h / 2);
+    const extra = CFG.shifters.commanderCountStep * (G.U.allyCount || 0);
+    const n = CFG.reinforceMin + ((Math.random() * (CFG.reinforceMax - CFG.reinforceMin + 1)) | 0) + extra;
+    for (let i = 0; i < n; i++) {
+      const type = pickCommanderType();
+      const x = x1 > x0 ? rand(x0, x1) : w.x + w.w / 2;
+      const y = y1 > y0 ? rand(y0, y1) : w.y + w.h / 2;
+      const e = WH.entity.makeEntity(type, x, y, true, {
+        hpMult: CFG.reinforceHpMult, dmgMult: CFG.reinforceDmgMult,
+        summoned: true, commanderAlly: true
+      });
+      G.entities.push(e);
+    }
+    WH.fx.explode(w.x + w.w / 2, w.y + w.h / 2, 18, 10, COL.arrow);
+  }
+
   function updateHelpful(dt) {
     const P = G.P;
     if (!P) return;
-    P.haste = false;
-    for (let i = G.traps.length - 1; i >= 0; i--) {
-      const t = G.traps[i];
-      t.t -= dt;
-      if (t.t <= 0) {
-        G.traps.splice(i, 1);
-        for (const e of G.enemies) {
-          if (pointInWin(e.x, e.y, t)) e.freezeT = Math.max(e.freezeT || 0, CFG.freezeDuration);
-        }
-      }
-    }
+    P.hasteT = Math.max(0, (P.hasteT || 0) - dt);
+    P.haste = P.hasteT > 0;
     for (const w of G.wins) {
       if (!w.help || w.phase === 'tele' || w.phase === 'dead') continue;
-      const inside = pointInWin(P.x, P.y, w);
-      if (w.help === 'haste') {
-        if (inside) w.used = true;                             // arm on first entry
-        if (w.used) P.haste = true;                            // lasts for the window's lifetime
-        continue;
-      }
-      if (!inside || w.used) continue;
+      if (!playerTouchesWin(w) || w.used) continue;
       w.used = true;
-      if (w.help === 'heal') {
+      const help = w.help;
+      w.help = null;                                           // consumed -> normal gray window
+      if (help === 'heal') {
         const before = P.hp;
         P.hp = Math.min(P.maxHp, P.hp + CFG.helpHeal);
-        if (P.hp > before) WH.fx.plusBurst(P.x, P.y);
-      } else if (w.help === 'shield') {
-        if (!P.shield) P.shield = true;                        // shields cannot stack
-      } else if (w.help === 'freeze') {
-        G.traps.push({ x: w.x, y: w.y, w: w.w, h: w.h, t: CFG.freezeDelay });
+        if (P.hp > before) WH.fx.plusBurst(P.x, P.y, COL.arrow);
+        // Commander's Heal window heals all blue reinforcements inside the rect at entry.
+        if (WH.shifters.is('commander')) {
+          for (const e of G.entities) {
+            if (e.blue && e.hp > 0 && pointInWin(e.x, e.y, w)) WH.entity.healBlue(e, CFG.helpHeal);
+          }
+        }
+      } else if (help === 'bonusXp') {
+        WH.xp.addXp(CFG.helpXp);
+      } else if (help === 'extraDash') {
+        P.cd = 0;
+        WH.fx.explode(P.x, P.y, 12, 8, COL.arrow);
+      } else if (help === 'shield') {
+        if (!P.shield) P.shield = true;                        // legacy unreachable helper
+      } else if (help === 'haste') {
+        P.hasteT = CFG.hasteDuration;
+        P.haste = true;
+      } else if (help === 'freeze') {
+        for (const e of G.entities) {
+          if (!e.blue && pointInWin(e.x, e.y, w)) {
+            e.freezeT = Math.max(e.freezeT || 0, CFG.freezeDuration);
+          }
+        }
+      } else if (help === 'reinforce') {
+        spawnReinforcements(w);
       }
     }
   }
@@ -205,7 +297,7 @@
       if (w.fade > 0) w.fade = Math.max(0, w.fade - dt);
       if (w.phase === 'tele' && w.age >= w.teleDur) {
         w.phase = 'live'; w.age = 0;
-        if (w.red) { w.red = false; w.fade = CFG.redFade; }      // enemies drop in, then the window turns normal (still an enemy window)
+        if (w.red) { w.red = false; w.fade = CFG.redFade; }      // red entities drop in, then the window turns normal (still redOrigin)
       }
       else if (w.phase === 'live' && w.age >= w.liveDur && canBlink(w)) { w.phase = 'blink'; w.age = 0; G.lastBlink = G.t; }
       else if (w.phase === 'blink' && w.age >= w.blinkDur) { w.phase = 'dead'; }

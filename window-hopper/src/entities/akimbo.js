@@ -1,10 +1,11 @@
-/* akimbo.js — owns the akimbo enemy ('akimbo'): a shooter variant with two
- * short side-by-side gun rectangles. It strafes and keeps range, firing 2-shot
- * bursts 0.3s apart (alternating barrels) every 2.5s. Inside strafing range it
- * fires 4-shot bursts every 1.5s. Draw + pending outline.
- * Reads: WH.G { P, S }, WH.CFG, WH.util, WH.dom.ctx, WH.COL, WH.projectiles,
- *        WH.difficulty.cooldownScale, WH.enemy helpers.
- * Exposes: registers WH.enemyTypes.akimbo.
+/* akimbo.js — owns the akimbo entity type ('akimbo'): a shooter variant with
+ * two short side-by-side gun rectangles and a faction-aware palette. It
+ * strafes and keeps range, firing 2-shot bursts 0.3s apart (alternating
+ * barrels) every 2.5s. Inside strafing range it fires 4-shot bursts every
+ * 1.5s. Draw + pending outline.
+ * Reads: WH.G { P, S }, WH.CFG, WH.util, WH.dom.ctx, WH.projectiles,
+ *        WH.difficulty.cooldownScale, WH.entity helpers.
+ * Exposes: registers WH.entityTypes.akimbo.
  */
 (function () {
   'use strict';
@@ -17,10 +18,10 @@
 
   function drawGuns(e) {
     const r = e.r, gw = r * CFG.akimboGunLen, gh = r * CFG.akimboGunW;
-    const gx = r * CFG.akimboGunGx, off = r * CFG.akimboGunOffset;
+    const gx = r * CFG.akimboGunGx, off = r * CFG.akimboGunOffset, pal = WH.pal(e.blue);
     ctx.save();
     ctx.rotate(e.ang);
-    ctx.fillStyle = COL.red; ctx.strokeStyle = COL.redEdge; ctx.lineWidth = 2;
+    ctx.fillStyle = pal.body; ctx.strokeStyle = pal.edge; ctx.lineWidth = 2;
     for (const s of [-1, 1]) {
       const y = s * off - gh / 2;
       ctx.fillRect(gx, y, gw, gh);
@@ -29,7 +30,7 @@
     ctx.restore();
   }
 
-  WH.enemyTypes.akimbo = {
+  WH.entityTypes.akimbo = {
     hp: () => CFG.akimboHp,
     rotates: false,
 
@@ -79,11 +80,11 @@
 
     draw(e) {
       drawGuns(e);
-      WH.enemy.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), false);
+      WH.entity.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), false);
     },
 
     drawPending(p) {
-      WH.enemy.drawPendingOutline(p, false, r => ctx.arc(0, 0, r, 0, TAU));
+      WH.entity.drawPendingOutline(p, false, r => ctx.arc(0, 0, r, 0, TAU));
     }
   };
 })();

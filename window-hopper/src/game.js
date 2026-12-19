@@ -1,7 +1,9 @@
-/* game.js — owns reset(), the per-frame update order, mode handling, canvas
- * resize/rescaling, the main rAF loop and boot order.
+/* game.js — owns reset(), the per-frame update order, mode handling (select
+ * expand/shrink and death pause/spiral collapse), canvas resize/rescaling,
+ * the main rAF loop and boot order.
  * Reads: WH.G, WH.CFG, WH.dom, WH.COL, all system/entity modules.
- * Exposes: WH.game { reset, update, draw, resize } and starts the loop on load.
+ * Exposes: WH.game { reset, update, draw, resize, select, toSelect, deathPlace,
+ * withSpiral } and starts the loop on load.
  */
 (function () {
   'use strict';
@@ -11,13 +13,19 @@
   const dom = WH.dom;
   const ctx = dom.ctx;
   const COL = WH.COL;
-  const { rand, shuffle } = WH.util;
+  const { rand, shuffle, TAU } = WH.util;
 
   function reset() {
-    G.wins = []; G.ghosts = []; G.enemies = []; G.pending = []; G.pshots = []; G.eshots = []; G.fx = []; G.traps = [];
+    G.wins = []; G.ghosts = []; G.entities = []; G.pending = []; G.blueShots = []; G.redShots = []; G.fx = [];
     G.t = 0; G.stranded = 0; G.kills = 0; G.spawnT = 1.5; G.edgeT = 1.5; G.gunnerT = CFG.gunnerEvery; G.lastBlink = -9; G.dashBuf = 0;
-    G.lvl = 1; G.xp = 0; G.need = CFG.firstLevelKills; G.picks = 0; G.options = []; G.shake = 0;
-    G.U = { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, dashKb: 0, slow: 0, regen: 0, n: {} };
+    G.capHeld = false; G.deathT = 0;
+    G.lvl = 1; G.xp = 0; G.need = CFG.xpFirstLevel; G.picks = 0; G.options = []; G.shake = 0;
+    G.U = { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, slow: 0, regen: 0, extraDashRate: 0, allyHp: 0, allyHaste: 0, necroLife: 0, allyCount: 0, allyTier: 0, knightSize: 0, n: {} };
+    const sh = WH.shifters.current();
+    if (sh.startingUpgrades) {
+      for (const k of Object.keys(sh.startingUpgrades)) G.U[k] = sh.startingUpgrades[k];
+      for (const k of Object.keys(sh.startingUpgrades)) G.U.n[k] = sh.startingUpgrades[k];
+    }
     WH.xp.hideOverlay();
     WH.player.reset();                                        // reset first so placement sees full health
     const cw = G.W / 3, ch = G.H / 3;
@@ -31,39 +39,102 @@
   }
 
   // Fixed order: time, window lifecycle, window refill/spawn timer, player
-  // (move, dash, aim, fire), enemy spawn timers, pending -> enemies, enemy
-  // updates, separation, player shots/collisions, enemy shots, fx.
+  // (move, dash, aim, fire), red spawn timers, pending -> red entities, entity
+  // updates, separation, blue shots/collisions, red shots, fx.
   function update(dt) {
     G.t += dt;
     const k = WH.difficulty.ramp();
+    WH.difficulty.updateCap();
     WH.windows.update(dt);
     WH.windows.updateSpawnTimer(dt, k);
     WH.player.update(dt);
+    if (G.mode === 'over') return;
     WH.spawner.update(dt, k);
-    for (const e of G.enemies) WH.enemy.updateEnemy(e, dt);
-    WH.enemy.separateEnemies();
-    WH.projectiles.updatePlayerShots(dt);
-    WH.projectiles.updateEnemyShots(dt);
+    for (const e of G.entities) {
+      WH.entity.updateEntity(e, dt);
+      if (G.mode === 'over') return;
+    }
+    WH.entity.commanderAura(dt);
+    WH.entity.separateEntities();
+    WH.projectiles.updateBlueShots(dt);
+    if (G.mode === 'over') return;
+    WH.projectiles.updateRedShots(dt);
+    if (G.mode === 'over') return;
+    G.entities = G.entities.filter(e => e.hp > 0);
     WH.fx.update(dt);
   }
 
+  // Death sequence: double-length pause, then every drawn element individually
+  // spirals toward the screen center (position-only spiral; shapes never
+  // rotate) while shrinking, then the selection screen expands in.
+  function deathPlace(x, y) {
+    if (G.mode !== 'over') return { x, y, scale: 1 };
+    const t = Math.max(0, (G.deathT || 0) - CFG.deathPause);
+    const k = Math.max(0, Math.min(1, t / CFG.deathCollapse));
+    if (k <= 0) return { x, y, scale: 1 };
+    const e = k * k * (3 - 2 * k);
+    const cx = G.W / 2, cy = G.H / 2;
+    const dx = x - cx, dy = y - cy;
+    const r0 = Math.hypot(dx, dy);
+    const a0 = Math.atan2(dy, dx);
+    // Deterministic per-element twist count: nearby elements spiral individually.
+    const raw = Math.sin((x + 12.3) * 0.0137 + (y + 4.7) * 0.0191) * 43758.5453;
+    const seed = raw - Math.floor(raw);
+    const turns = 1.35 + seed * 1.3;
+    const radius = r0 * (1 - e);
+    const ang = a0 + e * TAU * turns;
+    return {
+      x: cx + Math.cos(ang) * radius,
+      y: cy + Math.sin(ang) * radius,
+      scale: Math.max(0.0001, 1 - e)
+    };
+  }
+
+  function withSpiral(x, y, fn) {
+    if (G.mode !== 'over') { fn(); return; }
+    const p = deathPlace(x, y);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.scale(p.scale, p.scale);
+    ctx.translate(-x, -y);
+    fn();
+    ctx.restore();
+  }
+
+  function updateOver(dt) {
+    G.deathT = (G.deathT || 0) + dt;
+    if (G.deathT >= CFG.deathPause + CFG.deathCollapse) toSelect(true);
+  }
+
   // Draw order: windows (non-tele then tele), pending outlines, ghosts, beams,
-  // enemies, enemy shots, player shots, player, additive particles/flashes.
+  // entities, red shots, blue shots, player, additive particles/flashes.
   function draw() {
     ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, G.W, G.H);
+    if (G.mode === 'select') return;                                 // selection screen is a DOM gray window over black
     const amp = G.shake > 0 ? G.S * 0.5 * (G.shake / 0.3) : 0;         // screen shake after taking damage
     ctx.save();
-    ctx.translate((Math.random() - 0.5) * 2 * amp, (Math.random() - 0.5) * 2 * amp);
-    for (const w of G.wins) if (w.phase !== 'tele') WH.windows.draw(w);
-    for (const w of G.wins) if (w.phase === 'tele') WH.windows.draw(w);
+    if (G.mode !== 'over') {
+      ctx.translate((Math.random() - 0.5) * 2 * amp, (Math.random() - 0.5) * 2 * amp);
+    }
+    for (const w of G.wins) if (w.phase !== 'tele') {
+      const wx = w.x + w.w / 2, wy = w.y + w.h / 2;
+      withSpiral(wx, wy, () => WH.windows.draw(w));
+    }
+    for (const w of G.wins) if (w.phase === 'tele') {
+      const wx = w.x + w.w / 2, wy = w.y + w.h / 2;
+      withSpiral(wx, wy, () => WH.windows.draw(w));
+    }
     if (!G.P) { ctx.restore(); return; }
-    for (const p of G.pending) WH.enemy.drawPending(p);
+    for (const p of G.pending) withSpiral(p.x, p.y, () => WH.entity.drawPending(p));
     WH.fx.drawGhosts();
-    for (const e of G.enemies) { const def = WH.enemyTypes[e.type]; if (def.drawBeam) def.drawBeam(e); }
-    for (const e of G.enemies) WH.enemy.drawEnemy(e);
-    for (const b of G.eshots) WH.projectiles.drawEnemyShot(b);
-    for (const b of G.pshots) WH.projectiles.drawPlayerShot(b);
-    WH.player.draw();
+    for (const e of G.entities) {
+      const def = WH.entityTypes[e.type];
+      if (def.drawBeam) withSpiral(e.x, e.y, () => def.drawBeam(e));
+    }
+    for (const e of G.entities) withSpiral(e.x, e.y, () => WH.entity.drawEntity(e));
+    for (const b of G.redShots) withSpiral(b.x, b.y, () => WH.projectiles.drawRedShot(b));
+    for (const b of G.blueShots) withSpiral(b.x, b.y, () => WH.projectiles.drawBlueShot(b));
+    withSpiral(G.P.x, G.P.y, () => WH.player.draw());
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     WH.fx.draw();
@@ -80,33 +151,77 @@
     if (G.W && G.H) {
       const sx = nW / G.W, sy = nH / G.H;
       for (const w of G.wins) { w.x *= sx; w.y *= sy; w.w *= sx; w.h *= sy; }
-      for (const l of [G.enemies, G.pending, G.pshots, G.eshots, G.traps]) for (const o of l) { o.x *= sx; o.y *= sy; if ('w' in o) { o.w *= sx; o.h *= sy; } }
+      for (const l of [G.entities, G.pending, G.blueShots, G.redShots]) for (const o of l) { o.x *= sx; o.y *= sy; }
       if (G.P) { G.P.x *= sx; G.P.y *= sy; }
       G.mouse.x *= sx; G.mouse.y *= sy;
       G.ghosts = []; G.fx = [];
     }
     G.W = nW; G.H = nH;
     G.S = Math.min(G.W, G.H) / 30;
-    for (const e of G.enemies) {
-      const def = WH.enemyTypes[e.type];
-      e.r = G.S * CFG.enemyScale * (def.scale || 1);
+    for (const e of G.entities) {
+      const def = WH.entityTypes[e.type];
+      e.r = G.S * CFG.entityScale * (def.scale || 1);
     }
     draw();
+  }
+
+  function select(id) {
+    const wasVisible = !dom.select.hidden;
+    G.shifter = WH.shifters.get(id).id;
+    reset();
+    G.mode = 'ready';
+    if (wasVisible) {
+      // Selection screen shrinks away over CFG.selectShrink (0.5s).
+      G.selectPhase = 'shrink';
+      G.selectT = CFG.selectShrink;
+      dom.select.className = 'select shrink';
+    } else {
+      G.selectPhase = null;
+      G.selectT = 0;
+      dom.select.hidden = true;
+      dom.select.className = 'select';
+    }
+    WH.hud.setHint();
+    draw();
+    dom.stage.focus();
+  }
+
+  function toSelect(animateExpand) {
+    reset();
+    G.mode = 'select';
+    G.keys = {}; G.dashBuf = 0;
+    const expand = !!animateExpand;
+    G.selectPhase = expand ? 'expand' : null;
+    G.selectT = expand ? CFG.selectExpand : 0;
+    dom.select.hidden = false;
+    dom.select.className = expand ? 'select expand' : 'select';
+    WH.shifters.renderSelect();
+    WH.hud.setHint();
+    draw();
+  }
+
+  function tickSelect(dt) {
+    if (!G.selectPhase) return;
+    G.selectT -= dt;
+    if (G.selectT > 0) return;
+    if (G.selectPhase === 'shrink') dom.select.hidden = true;
+    dom.select.className = 'select';
+    G.selectPhase = null;
+    G.selectT = 0;
   }
 
   function init() {
     WH.input.init();
     window.addEventListener('resize', resize);
     resize();
-    reset();
-    WH.hud.setHint();
-    draw();
+    toSelect(true);
     let last = window.performance.now();
     function frame(now) {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
+      tickSelect(dt);
       if (G.mode === 'play') update(dt);
-      else if (G.mode === 'over') WH.fx.update(dt);
+      else if (G.mode === 'over') updateOver(dt);
       draw();
       WH.hud.update();
       window.requestAnimationFrame(frame);
@@ -114,6 +229,6 @@
     window.requestAnimationFrame(frame);
   }
 
-  WH.game = { reset, update, draw, resize };
+  WH.game = { reset, update, draw, resize, select, toSelect, deathPlace, withSpiral };
   init();
 })();

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Window Hopper</title>
-<meta name="claude:search" content="Top-down 2D arcade shooter prototype with roguelite level-ups. Move a blue circle with WASD, dash with space between gray windows, and aim with the mouse while it auto-fires glowing blue bullets. Red crawler, dasher, shooter, akimbo, beamer enemies and a periodic Gunner miniboss spawn from the screen edges or drop in through red windows. Chance-based teal helpful windows grant buffs (Heal, Shield, Haste, Freeze Trap): heal 2 HP once, absorb one hit with a 4x glowing shield, boost attack speed for the window's duration, or freeze enemies inside after a short delay. Kills fill a golden XP bar and each level up offers six upgrades.">
+<meta name="claude:search" content="Top-down 2D arcade shooter prototype with roguelite level-ups. Choose a Shifter (Vanilla, Speedrunner, Necromancer, Commander, Gunner, Knight) before play. The selection screen is a gray window: choose a Shifter, select with click or 1-6, and it shrinks away over 0.5s. On death, the game freezes for 1s, all game elements individually spiral into the center in x/y while shrinking over 2s, then the selection screen expands back in over 0.7s; R also returns to selection immediately. Move a blue circle with WASD, dash with space between gray windows, and aim with the mouse. Red crawler, dasher, shooter, akimbo, beamer entities and a periodic Gunner miniboss spawn from the screen edges or drop in through red windows. Each entity type can belong to either color faction (red or blue). Red entities target the nearest blue entity (player or blue unit); blue entities target the nearest red entity. Chance-based teal helpful windows roll from the selected Shifter's pool: default Heal (+2 HP, plus one fully solid white-centered, colored-outline plus particle in the healed entity's color) and Bonus XP, plus Speedrunner Extra Dash (refresh dash, more common with its exclusive upgrade), Gunner Haste (+35% attack speed for 3s), and Commander Reinforcements (2-3 blue crawlers at 75% base stats); consumed helpers revert to gray. Shifters have unique attacks, helper windows, and upgrades (Knight: 50% slower, 1.4-Unit AoE, 30% larger hitbox and dash reach; Speedrunner: +50% Extra Dash window weight per stack). Expiring bullets emit larger, 25%-further-apart non-glowing white/blue particles. Red-entity kills drop fixed per-type XP reduced 10% and scaled 1x-2x over two minutes; each level up offers six upgrades. The HUD shows the selected Shifter and the eligible red-entity count against the cap (+50%).">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
 <style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <style>
@@ -101,16 +101,66 @@
   .card .ds { font: 12px var(--mono); color: var(--dim); }
   .card .ow { font: 11px var(--mono); color: var(--gold); margin-top: 8px; }
   .lv-sub { font: 12px var(--mono); color: var(--dim); }
+
+  .select {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+    background: rgba(0, 0, 0, .55); cursor: default; overflow: hidden;
+  }
+  .select-win, .select-win * { box-sizing: border-box; }
+  .select-win {
+    width: min(1020px, 100%); max-height: calc(100% - 8px);
+    display: flex; flex-direction: column;
+    background: var(--win); color: #14161a;
+    border: 1px solid var(--win-edge); border-radius: 2px;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 22px 70px rgba(0, 0, 0, .65);
+    transform-origin: center center;
+  }
+  .select-bar {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
+    min-height: 30px; padding: 0 10px;
+    background: var(--win-bar); border-bottom: 1px solid var(--win-edge);
+    color: #20242a; font: 700 13px var(--display); letter-spacing: .07em; text-transform: uppercase;
+  }
+  .win-dots { display: inline-flex; gap: 5px; }
+  .win-dots i { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--win-edge); }
+  .select-body {
+    min-height: 0; overflow: auto; padding: 14px;
+    display: flex; flex-direction: column; align-items: center; gap: 12px;
+    background: var(--win);
+  }
+  .select-cards { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; width: 100%; }
+  .select-sub { font: 12px var(--mono); color: #454b54; }
+  .shifter-card { width: 290px; min-width: 0; }
+  .shifter-card .tag { font: 700 12px var(--display); color: var(--accent); margin-bottom: 6px; }
+  .shifter-card .ds { margin-bottom: 8px; }
+  .shifter-card .tr { font: 11px var(--mono); color: var(--ink); line-height: 1.45; }
+  .select.expand { animation: selectBackdropIn .7s ease-out both; }
+  .select.expand .select-win { animation: selectExpand .7s cubic-bezier(.2, .85, .25, 1) both; }
+  .select.shrink { animation: selectBackdropOut .5s ease-in both; }
+  .select.shrink .select-win { animation: selectShrink .5s ease-in both; }
+  @keyframes selectBackdropIn { from { background-color: rgba(0, 0, 0, 0); } to { background-color: rgba(0, 0, 0, .55); } }
+  @keyframes selectBackdropOut { from { background-color: rgba(0, 0, 0, .55); } to { background-color: rgba(0, 0, 0, 0); } }
+  @keyframes selectExpand { from { transform: scale(.05); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes selectShrink { from { transform: scale(1); opacity: 1; } to { transform: scale(.05); opacity: 0; } }
+  @media (max-width: 620px) {
+    .select { align-items: flex-start; }
+    .select-win { max-height: 100%; }
+    .shifter-card { width: 100%; max-width: 420px; }
+  }
 </style>
 </head><body>
 <div id="stage" tabindex="0">
   <canvas id="c"></canvas>
   <div class="hud">
     <span class="name">Window Hopper</span>
+    <span><span class="lab">Shifter</span><span class="val" id="hShifter">Vanilla</span></span>
     <span><span class="lab">Time</span><span class="val" id="hTime">0:00</span></span>
-    <span><span class="lab">HP</span><span class="val" id="hHp">5</span></span>
+    <span><span class="lab">HP</span><span class="val" id="hHp">3</span></span>
     <span><span class="lab">Kills</span><span class="val" id="hKills">0</span></span>
     <span><span class="lab">Windows</span><span class="val" id="hWin">0</span></span>
+    <span><span class="lab">Red Entities</span><span class="val" id="hCap">0 / 8</span></span>
     <span><span class="lab">Stranded</span><span class="val" id="hStr">0.0s</span></span>
   </div>
   <div class="hint ready" id="hint">Click or press any key to start</div>
@@ -122,6 +172,18 @@
     <div class="lv-title">Level up</div>
     <div class="lv-cards" id="lvCards"></div>
     <div class="lv-sub">Click a card or press 1 - 6</div>
+  </div>
+  <div class="select" id="select">
+    <div class="select-win">
+      <div class="select-bar">
+        <span class="win-dots"><i></i><i></i><i></i></span>
+        <span>Choose your Shifter</span>
+      </div>
+      <div class="select-body">
+        <div class="select-cards" id="selectCards"></div>
+        <div class="select-sub">Click a Shifter or press 1 - 6 · R returns here anytime</div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -142,7 +204,7 @@
   const CFG = {
     rampSeconds: 300,
     // windows
-    startWindows: 12, startTarget: 13, endTarget: 7,          // normal window cap wobbles 6-8 at full ramp (red enemy windows are extra)
+    startWindows: 12, startTarget: 13, endTarget: 7,          // normal window cap wobbles 6-8 at full ramp (red windows are extra)
     teleStart: 1.8, teleEnd: 1.0,
     liveStart: [5, 8], liveEnd: [2.2, 3.5],
     blink: 1.3, blinkEnd: 0.9, blinkHz: 7,
@@ -150,13 +212,43 @@
     newLifeMult: 1.3,                                         // non-starting windows live 30% longer
     overlapMax: 0.4, overlapWidthMax: 0.5, reachFrac: 0.8, minAlive: 2, blinkStagger: 0.7, blinkStaggerEnd: 0.35, // max overlap: 40% area, 50% width
     redStart: 0.2, redEnd: 0.7, redAfter: 4,                  // chance a new window is red
-    redEnemiesStart: 1, redEnemiesEnd: 4.5, redFade: 0.8,   // enemies dropped per red window
+    redSpawnStart: 1, redSpawnEnd: 4.5, redFade: 0.8,        // red entities dropped per red window
     // helpful windows (teal; never red; count toward the normal cap)
     helpfulChance: 0.22,                                     // chance a normal window is helpful
-    helpHeal: 2,                                               // heal buff amount
-    shieldRadiusMult: 4,                                       // shield ring radius vs player radius
-    hasteMult: 0.8,                                            // fire-interval multiplier while Haste is active (20% faster; lasts window lifetime)
-    freezeDelay: 2, freezeDuration: 3,                         // trap delay; frozen enemy duration
+    helpHeal: 2,                                               // heal buff amount (also heals Commander reinforcements in the rect)
+    helpXp: 2,                                                 // Bonus XP window grant
+    healPlusMin: 0.26, healPlusMax: 0.65, healPlusCount: 1,    // one fully solid heal plus per heal; 30% larger size range (Units)
+    helperWeights: { heal: 1, bonusXp: 1, extraDash: 0.8, reinforce: 0.8, haste: 0.8 },
+    shieldRadiusMult: 4,                                       // shield ring radius vs player radius; also shield-break knockback distance (legacy)
+    hasteSpeedMult: 1.35, hasteDuration: 3,                   // +35% attack speed for 3s after entering a Gunner Haste window
+    freezeDuration: 3,                                         // legacy freeze duration
+    // Commander blue reinforcements (2-3 crawlers, 75% base health/damage)
+    reinforceMin: 2, reinforceMax: 3, blueShotSpeed: 16, blueShotDmg: 1, blueCrawlerHitEvery: 0.5,
+    reinforceHpMult: 0.75, reinforceDmgMult: 0.75,
+    blueInvuln: 0.6,                                           // blue entities are immune for 0.6s after taking a hit
+    // Shifters. Distances are in Units: 1 Unit = crawler diameter = 2 * S * entityScale.
+    shifters: {
+      vanillaHpBonus: 1, vanillaXpMult: 1.1,
+      speedrunnerSpeedMult: 1.25, speedrunnerHpMod: -1,
+      necroFireRateMult: 0.75,                                 // Necromancer additional -25% attack speed
+      necroHomeTurn: 1.0,                                      // radians/sec homing turn rate (reduced 50%)
+      necroSpreadDeg: 5, necroShotLife: 0.75,                  // Necromancer bullet spread / lifetime (seconds)
+      necroLife: 8, necroLifeStep: 0.3,                        // raised-ally base lifetime + 0.3s per upgrade stack
+      necroAllyBaseHpMult: 0.75,                             // raised allies start at 0.75x base max HP
+      necroAllyHpStep: 0.25, necroAllyHasteStep: 0.15,         // per-stack health and speed/damage multipliers for raised allies
+      commanderFireSlowMult: 1.5,                              // attacks 50% slower (no bullet-size buff)
+      commanderAuraRadius: 4, commanderAuraHeal: 1 / 3,        // proximity aura radius (Units), heals ~1 HP / 3s
+      commanderCountStep: 1,                                   // +1 reinforcement per count upgrade
+      speedrunnerDashRateStep: 0.5,                            // +50% Extra Dash window weight per Speedrunner upgrade stack
+      gunnerFireRateMult: 0.9,                                 // Gunner additional -10% attack speed
+      gunnerHeavyEvery: 5, gunnerHeavyDmgMult: 2.5, gunnerHeavyRadius: 2, gunnerHeavyKnockback: 1.5, // AoE radius/knockback in Units
+      knightHpBonus: 2, knightFireRateMult: 0.5,               // Knight attacks 50% slower
+      knightSizeMult: 1.3,                                     // Knight hitbox/entity size and dash-attack reach +30% (1:1 with size)
+      knightAoeRadius: 1.4, knightAoeStep: 0.25, knightKnockback: 1.5, // AoE base radius (Units), +25% radius per size upgrade stack
+      knightDmgMult: 1
+    },
+    // death / selection transitions (seconds; dying sequence doubled)
+    deathPause: 1.0, deathCollapse: 2.0, selectExpand: 0.7, selectShrink: 0.5,
     // player
     walk: 11, slowMult: 0.3,
     playerR: 0.34 * 1.5,                                       // player circle radius in S (50% larger)
@@ -166,21 +258,25 @@
     pointerDist: 2.2,                                          // aim arc radius multiplier (slightly farther out)
     glowR: 2.0, glowAlpha: 0.36,                               // weaker, smaller passive glow gradient
     dashLen: 5.25, dashTime: 0.052 / 1.25 + 0.2, dashCooldown: 0.55 * 2.2, // base duration +0.2s, -25% distance, +120% cooldown
+    dashRangeMult: 2.5,                                        // merged dash strike/knockback reach once dashAtk is owned (x player radius)
+    playerKbRate: 12,                                          // fraction per second of queued player knockback applied
     pGhost: 0.6, tGhost: 1.0, ghostLife: 0.35,                // afterimage spacing (arrow-lengths) and fade time
-    hp: 5, invuln: 1.2,
-    fireEvery: 0.28, shotSpeed: 30,                           // player fire interval doubled (50% slower)
-    spreadDeg: 20, spreadArcFrac: 0.2,                        // 20 degree bullet spread; arc = 20% of a semicircle
+    hp: 3, invuln: 1.2,                                        // all starting HP reduced by 2 from old base 5
+    fireEvery: 0.28 / 0.75, shotSpeed: 30,                     // all base attack speed reduced 25% (interval /0.75)
+    spreadDeg: 20, spreadArcFrac: 0.2,                        // default 20 degree bullet spread; arc = 20% of a semicircle
     regenEvery: 8, regenStep: 0.8, regenMin: 2.5,             // regen heal interval; each extra stack shortens it
-    // xp
-    firstLevelKills: 3, killsPerLevel: 2,                     // 3 kills first, then +2 each level
+    // xp: fixed per-type XP drops reduced 10% overall, then scaled 1x -> 2x over xpScaleSeconds (2 minutes)
+    xpDrop: { crawler: 1, dasher: 2, shooter: 2, akimbo: 3, beamer: 4, gunner: 15 },
+    xpDropMult: 0.9,                                          // all red-entity XP drops reduced by 10%
+    xpScaleSeconds: 120, xpFirstLevel: 3, xpPerLevel: 2,
     upgradeChoices: 6,                                        // cards offered per level-up
-    // enemies (shared)
-    enemyScale: 0.56,                                         // enemy radius vs arrow length
+    // entities (shared by both factions)
+    entityScale: 0.56,                                         // entity radius vs arrow length
     spawnCooldown: 1, spawnSlow: 0.4,
-    capStart: 5, capEnd: 20,
+    capStart: 5 * 1.5, capEnd: 20 * 1.5, capReleaseFrac: 0.6, // red-entity cap +50%: 7.5 -> 30; hysteresis: stop regular spawns at cap, resume below 60% of cap
     edgeStart: 3.5, edgeEnd: 1.1, edgeTele: 1.1,
     speedGain: 0.35, shootGain: 0.4, hpGain: 0.6,             // extra intensity at full ramp
-    enemyShotR: 0.28 * 0.7, enemyShotHitR: 0.35,              // shooter/akimbo bullets are 30% smaller
+    redShotR: 0.28 * 0.7, redShotHitR: 0.35,                  // red shooter/akimbo bullets are 30% smaller
     slowTime: 2.5, slowBase: 0.3, slowPerStack: 0.15, slowMax: 0.7, // bullet slow effect
     dashDmg: 1, dashKbSpeed: 18, dashKbDecay: 10,             // dash attack damage / knockback impulse
     // crawler (slow contact grunt)
@@ -192,7 +288,7 @@
     shooterCloseRate: 1.5, shooterCloseRange: 7,              // +50% attack speed inside this range (S)
     // akimbo (dual-gun strafing shooter variant)
     akimboHp: 5, akimboSpeed: 3, akimboRange: 12, akimboStrafeRange: 7,
-    akimboGunOffset: 0.46, akimboGunGx: 0.45, akimboGunLen: 0.68, akimboGunW: 0.32,
+    akimboGunOffset: 0.46, akimboGunGx: 0.45, akimboGunLen: 0.68 * 2, akimboGunW: 0.32, // gun length doubled
     akimboBurst: 2, akimboEvery: 2.5, akimboBurstGap: 0.3,    // 2 bullets, 0.3s apart, every 2.5s
     akimboCloseBurst: 4, akimboCloseEvery: 1.5,               // inside strafe range: 4 bullets every 1.5s
     closeStrafeRate: 1, closeStrafeSpeed: 1.5,                // up close: faster and more frequent strafing
@@ -213,7 +309,7 @@
     gunnerShotSpeedMult: 3,                                   // 3x standard bullet speed
     gunnerShotLong: 0.27 * 1.3, gunnerShotShort: 0.15 * 1.3,  // 30% larger oval shots
     gunnerMuzzle: 2.6,
-    // level-based grunt spawn chances
+    // level-based red spawn chances
     spawnDasherChance: 0.35, spawnShooterChance: 0.25, spawnBeamerChance: 0.15, spawnAkimboChance: 0.15
   };
 
@@ -223,7 +319,7 @@
 /* ===== src/util.js ===== */
 /* util.js — owns small math/random/colour helpers shared by every module.
  * Reads: nothing (uses Math.random).
- * Exposes: WH.util { rand, lerp, TAU, wrap, shuffle, mix, rectGap, overlapFrac }.
+ * Exposes: WH.util { rand, lerp, TAU, wrap, shuffle, mix, rectGap, overlapFrac, unit }.
  */
 (function () {
   'use strict';
@@ -268,7 +364,13 @@
     return (ox * oy) / Math.min(a.w * a.h, b.w * b.h);
   }
 
-  WH.util = { rand, lerp, TAU, wrap, shuffle, mix, rectGap, overlapFrac };
+  // Standard distance unit: 1 Unit = crawler diameter = 2 * crawler radius.
+  // Crawler radius is S * CFG.entityScale, so 1 Unit = 2 * S * entityScale.
+  function unit() {
+    return 2 * WH.G.S * WH.CFG.entityScale;
+  }
+
+  WH.util = { rand, lerp, TAU, wrap, shuffle, mix, rectGap, overlapFrac, unit };
 })();
 
 /* ===== src/state.js ===== */
@@ -285,10 +387,12 @@
   const cv = document.getElementById('c'), ctx = cv.getContext('2d');
   const stage = document.getElementById('stage');
   const hTime = document.getElementById('hTime'), hWin = document.getElementById('hWin'), hStr = document.getElementById('hStr');
-  const hHp = document.getElementById('hHp'), hKills = document.getElementById('hKills');
+  const hHp = document.getElementById('hHp'), hKills = document.getElementById('hKills'), hCap = document.getElementById('hCap');
+  const hShifter = document.getElementById('hShifter');
   const hint = document.getElementById('hint');
   const xpLab = document.getElementById('xpLab'), xpFill = document.getElementById('xpFill');
   const lv = document.getElementById('lv'), lvCards = document.getElementById('lvCards');
+  const select = document.getElementById('select'), selectCards = document.getElementById('selectCards');
   const css = window.getComputedStyle(document.documentElement);
   const col = n => css.getPropertyValue(n).trim();
   const COL = {
@@ -300,27 +404,137 @@
     help: col('--help'), helpEdge: col('--help-edge'), helpBar: col('--help-bar')
   };
 
+  // Faction palettes let any character type be drawn as either color faction:
+  // blue (player faction) or red.
+  const PAL = {
+    player: { body: COL.arrow, edge: '#ffffff', dark: COL.dark, glow: COL.accent },
+    red:    { body: COL.red, edge: COL.redEdge, dark: COL.redEdge, glow: COL.red },
+    blue:   { body: COL.arrow, edge: COL.dark, dark: COL.dark, glow: COL.arrow }
+  };
+  const pal = blue => (blue ? PAL.blue : PAL.red);
+
   const G = {
     W: 0, H: 0, S: 0, DPR: 1,
-    t: 0, mode: 'ready', keys: {}, mouse: { x: 0, y: 0 },
+    t: 0, mode: 'select', keys: {}, mouse: { x: 0, y: 0 },
+    shifter: 'vanilla',
     wins: [], P: null, ghosts: [],
-    enemies: [], pending: [], pshots: [], eshots: [], fx: [], traps: [],
-    spawnT: 1.5, edgeT: 1.5, gunnerT: WH.CFG.gunnerEvery, lastBlink: -9, dashBuf: 0,
+    entities: [], pending: [], blueShots: [], redShots: [], fx: [],
+    spawnT: 1.5, edgeT: 1.5, gunnerT: WH.CFG.gunnerEvery, lastBlink: -9, dashBuf: 0, capHeld: false,
+    deathT: 0, selectPhase: null, selectT: 0,
     kills: 0, stranded: 0, shake: 0,
-    lvl: 1, xp: 0, need: 3, picks: 0, options: [],
-    U: { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, dashKb: 0, slow: 0, regen: 0, n: {} }
+    lvl: 1, xp: 0, need: WH.CFG.xpFirstLevel, picks: 0, options: [],
+    U: { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, slow: 0, regen: 0, extraDashRate: 0, allyHp: 0, allyHaste: 0, necroLife: 0, allyCount: 0, allyTier: 0, knightSize: 0, n: {} }
   };
 
   WH.G = G;
-  WH.dom = { cv, ctx, stage, hTime, hWin, hStr, hHp, hKills, hint, xpLab, xpFill, lv, lvCards };
+  WH.dom = { cv, ctx, stage, hTime, hWin, hStr, hHp, hKills, hCap, hShifter, hint, xpLab, xpFill, lv, lvCards, select, selectCards };
   WH.COL = COL;
+  WH.PAL = PAL;
+  WH.pal = pal;
+})();
+
+/* ===== src/shifters.js ===== */
+/* shifters.js — owns the playable Shifter registry (Vanilla, Speedrunner,
+ * Necromancer, Commander, Gunner, Knight), their selection metadata, helper
+ * window pools, and small stat queries used by the rest of the game.
+ * Reads: WH.G { shifter, U }, WH.CFG.shifters, WH.dom.
+ * Exposes: WH.shifters { order, defs, list, get, current, is, renderSelect,
+ *          allyLife, allyHpMult, allyHasteMult }.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const S = WH.CFG.shifters;
+
+  const order = ['vanilla', 'speedrunner', 'necromancer', 'commander', 'gunner', 'knight'];
+  const defs = {
+    vanilla: {
+      id: 'vanilla', name: 'Vanilla', tagline: 'The basic Shifter',
+      desc: 'A reliable all-rounder with no unusual tricks.',
+      hpMod: S.vanillaHpBonus, xpMult: S.vanillaXpMult,
+      helpers: ['heal', 'bonusXp'],
+      traits: ['+1 starting health', 'Gains XP 10% faster']
+    },
+    speedrunner: {
+      id: 'speedrunner', name: 'Speedrunner', tagline: 'Momentum is everything',
+      desc: 'Move faster and keep dashing with Extra Dash windows.',
+      hpMod: S.speedrunnerHpMod, speedMult: S.speedrunnerSpeedMult,
+      helpers: ['heal', 'bonusXp', 'extraDash'],
+      traits: ['25% faster movement', '-1 starting health', 'Special window: Extra Dash (refreshes dash cooldown)', 'Unique upgrade: Extra Dash windows are 50% more common per stack']
+    },
+    necromancer: {
+      id: 'necromancer', name: 'Necromancer', tagline: 'Death is a promotion',
+      desc: 'Shots slightly home in; defeated red entities rise as decaying blue allies.',
+      fireRateMult: S.necroFireRateMult,
+      helpers: ['heal', 'bonusXp'], homing: true,
+      traits: ['Fires slower; bullets have a tight 5° spread, slight homing, and 0.75s lifetime', 'Kills convert red entities into decaying blue allies', 'Unique upgrades: ally health, ally haste (speed + damage), ally lifetime (+0.3s)']
+    },
+    commander: {
+      id: 'commander', name: 'Commander', tagline: 'Lead from the front',
+      desc: 'Slower shots and a squad of blue reinforcements.',
+      fireIntervalMult: S.commanderFireSlowMult,
+      helpers: ['heal', 'bonusXp', 'reinforce'],
+      traits: ['Attacks 50% slower', 'Special window: Reinforcements (2-3 crawlers, 75% base stats)', 'Proximity aura heals nearby reinforcements; Heal windows also heal reinforcements inside', 'Unique upgrades: reinforcement count, reinforcement types']
+    },
+    gunner: {
+      id: 'gunner', name: 'Gunner', tagline: 'Big shots, bigger explosions',
+      desc: 'Every 5th shot is a heavy area blast. Haste windows boost attack speed.',
+      fireRateMult: S.gunnerFireRateMult,
+      helpers: ['heal', 'bonusXp', 'haste'],
+      traits: ['Every 5th shot is a high-power AoE blast (2 Unit radius)', 'Fires 10% slower', 'Special window: Haste (+35% attack speed for 3s)']
+    },
+    knight: {
+      id: 'knight', name: 'Knight', tagline: 'No bullets, just impact',
+      desc: 'Fires circular AoE explosions in front instead of bullets.',
+      hpMod: S.knightHpBonus, attack: 'pulse', sizeMult: S.knightSizeMult,
+      fireRateMult: S.knightFireRateMult,
+      startingUpgrades: { dashAtk: 1 },
+      helpers: ['heal', 'bonusXp'],
+      traits: ['+2 starting health', 'Replaces shooting with a 1.4 Unit aim-forward AoE explosion', 'Fires 50% slower', '30% larger hitbox and dash-attack reach (scales with size)', 'Explosions knock back red entities and destroy red bullets', 'Starts with the Dash strike upgrade', 'Unique upgrade: attack size (+25% per stack)']
+    }
+  };
+
+  function list() { return order.map(id => defs[id]); }
+  function get(id) { return defs[id] || defs.vanilla; }
+  function current() { return get(WH.G && WH.G.shifter); }
+  function is(id) { return current().id === id; }
+
+  function allyLife() {
+    const U = WH.G.U || {};
+    return S.necroLife + S.necroLifeStep * (U.necroLife || 0);
+  }
+
+  function allyHpMult() {
+    const U = WH.G.U || {};
+    return 1 + S.necroAllyHpStep * (U.allyHp || 0);
+  }
+
+  function allyHasteMult() {
+    const U = WH.G.U || {};
+    return 1 + S.necroAllyHasteStep * (U.allyHaste || 0);
+  }
+
+  function renderSelect() {
+    const cards = WH.dom && WH.dom.selectCards;
+    if (!cards) return;
+    cards.innerHTML = list().map((d, i) =>
+      '<button class="card shifter-card" data-id="' + d.id + '">' +
+      '<div class="k">' + (i + 1) + '</div>' +
+      '<div class="nm">' + d.name + '</div>' +
+      '<div class="tag">' + d.tagline + '</div>' +
+      '<div class="ds">' + d.desc + '</div>' +
+      '<div class="tr">' + d.traits.map(t => '• ' + t).join('<br>') + '</div>' +
+      '</button>').join('');
+  }
+
+  WH.shifters = { order, defs, list, get, current, is, renderSelect, allyLife, allyHpMult, allyHasteMult };
 })();
 
 /* ===== src/input.js ===== */
-/* input.js — owns keyboard/pointer/focus listeners and ready -> play /
- * level-up key handling; delegates restart to WH.game.reset.
+/* input.js — owns keyboard/pointer/focus listeners and select -> ready -> play /
+ * level-up key handling; R immediately returns to Shifter selection.
  * Reads: WH.G { mode, keys, mouse, dashBuf }, WH.dom { stage, lvCards },
- *        WH.game.reset, WH.hud.setHint, WH.xp.choose.
+ *        WH.game.toSelect/select, WH.hud.setHint, WH.xp.choose.
  * Exposes: WH.input { init }.
  */
 (function () {
@@ -345,7 +559,15 @@
     window.addEventListener('keydown', e => {
       if (GAME_KEYS.includes(e.code)) e.preventDefault();
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.code === 'KeyR') { WH.game.reset(); G.mode = 'play'; WH.hud.setHint(); return; }
+      if (e.code === 'KeyR') { WH.game.toSelect(); return; }
+      if (G.mode === 'select') {
+        if (e.code in PICK) {
+          const id = WH.shifters.order[PICK[e.code]];
+          if (id) WH.game.select(id);
+        }
+        return;
+      }
+      if (G.mode === 'over') return;
       if (G.mode === 'levelup') {
         if (e.code in PICK) WH.xp.choose(PICK[e.code]);
         else G.keys[e.code] = true;
@@ -365,11 +587,16 @@
     });
     dom.stage.addEventListener('pointerdown', e => {
       dom.stage.focus();
+      if (G.mode === 'select' || G.mode === 'over') return;
       if (G.mode === 'play' || G.mode === 'ready') {
         const r = dom.stage.getBoundingClientRect();
         G.mouse.x = e.clientX - r.left; G.mouse.y = e.clientY - r.top;
       }
       if (G.mode === 'ready') begin();
+    });
+    dom.selectCards.addEventListener('click', e => {
+      const b = e.target.closest ? e.target.closest('.card') : null;
+      if (b && G.mode === 'select') WH.game.select(b.dataset.id);
     });
     dom.lvCards.addEventListener('click', e => {
       const b = e.target.closest ? e.target.closest('.card') : null;
@@ -381,13 +608,15 @@
 })();
 
 /* ===== src/player.js ===== */
-/* player.js — owns the player entity P: reset state, movement, dash, aiming,
- * spread auto-fire (haste-window boost), helpful shield/heal effects, regen,
- * damage/invulnerability, blue glow/particles, shield ring and the circle
- * player + pointer indicator drawing.
+/* player.js — owns the player entity P: reset state (Shifter HP/speed),
+ * movement, queued knockback, dash, aiming, auto-fire (Knight AoE pulse,
+ * Gunner heavy-shot counter, Commander fire-rate/shot-size, Necromancer
+ * homing/spread/lifetime), timed Haste, regen, damage/invulnerability,
+ * blue glow/particles, solid player-blue Commander aura ring, Knight pulse
+ * reticle, and the circle player + pointer indicator drawing.
  * Reads: WH.G { P, keys, mouse, wins, U, dashBuf, stranded, shake, mode, t, W, H, S },
- *        WH.CFG, WH.util, WH.COL, WH.dom.ctx, WH.fx, WH.windows.
- * Exposes: WH.player { reset, update, hurt, draw, dashDistance, regenInterval }.
+ *        WH.CFG, WH.util, WH.COL, WH.dom.ctx, WH.fx, WH.windows, WH.entity.
+ * Exposes: WH.player { reset, update, hurt, knockback, draw, dashDistance, regenInterval, knightRadius, sizeMult, radius }.
  */
 (function () {
   'use strict';
@@ -399,14 +628,67 @@
   const COL = WH.COL;
 
   function reset() {
+    const sh = WH.shifters.current();
+    const maxHp = CFG.hp + (sh.hpMod || 0);
     G.P = {
       x: G.W / 2, y: G.H / 2, ang: -Math.PI / 2, fx: 0, fy: -1, dx: 0, dy: -1,
       cd: 0, cdMax: CFG.dashCooldown, dashT: 0, dashActive: false, dashN: 0, gacc: 0, on: true,
-      hp: CFG.hp, maxHp: CFG.hp, inv: 0, fire: 0, pEmit: 0, regenT: CFG.regenEvery,
-      shield: false, haste: false
+      hp: maxHp, maxHp, inv: 0, fire: 0, pEmit: 0, regenT: CFG.regenEvery,
+      shield: false, haste: false, hasteT: 0, kbx: 0, kby: 0, shotN: 0
     };
     G.mouse.x = G.W / 2;
     G.mouse.y = 0;
+  }
+
+  // Entity-size multiplier from the current Shifter (Knight = 1.3). Player
+  // hitbox, drawing, and dash-attack reach all scale 1:1 with this value.
+  function sizeMult() {
+    return (WH.shifters && WH.shifters.current().sizeMult) || 1;
+  }
+
+  // Effective player hitbox / visual radius in pixels.
+  function radius() {
+    return G.S * CFG.playerR * sizeMult();
+  }
+
+  // Knight pulse radius in pixels: base Units radius plus +CFG.shifters.knightAoeStep
+  // per owned Knight attack-size upgrade stack.
+  function knightRadius() {
+    const base = CFG.shifters.knightAoeRadius * WH.util.unit();
+    const stacks = (G.U && G.U.knightSize) || 0;
+    return base * (1 + (CFG.shifters.knightAoeStep || 0) * stacks);
+  }
+
+  // Knight attack: circular AoE in front of the aim direction. The blast
+  // circle has radius knightRadius() (base CFG.shifters.knightAoeRadius Units)
+  // and its center is placed so the player circle only touches its rear edge.
+  function knightPulse(P, sh) {
+    const S = G.S, unit = WH.util.unit();
+    const R = knightRadius();
+    const pr = radius();
+    const cx = P.x + Math.cos(P.ang) * (R + pr);
+    const cy = P.y + Math.sin(P.ang) * (R + pr);
+    const dmg = (G.U.dmg || 1) * CFG.shifters.knightDmgMult;
+    const kb = CFG.shifters.knightKnockback * unit;
+    for (const e of G.entities) {
+      if (e.blue || e.hp <= 0) continue;
+      const dx = e.x - cx, dy = e.y - cy, d = Math.hypot(dx, dy);
+      if (d > R + e.r) continue;
+      const dl = d || 1;
+      WH.entity.hurtRed(e, dmg);
+      if (e.hp > 0) WH.entity.knockback(e, dx / dl, dy / dl, kb);
+    }
+    // Destroy red shots currently inside the blast circle.
+    for (const b of G.redShots) {
+      if (b.dead) continue;
+      if (Math.hypot(b.x - cx, b.y - cy) <= R) {
+        b.dead = true;
+        WH.fx.explode(b.x, b.y, 4, 6, COL.arrow);
+      }
+    }
+    G.redShots = G.redShots.filter(b => !b.dead);
+    WH.fx.ring(cx, cy, R, COL.accent);
+    WH.fx.explode(cx, cy, 16, 11, COL.arrow);
   }
 
   function dashDistance() {
@@ -435,7 +717,7 @@
     P.pEmit += dt * (dashAtk ? 60 : 12 * glow);
     while (P.pEmit >= 1) {
       P.pEmit -= 1;
-      const a = Math.random() * TAU, rr = S * CFG.playerR * rand(0.7, 1.15);
+      const a = Math.random() * TAU, rr = radius() * rand(0.7, 1.15);
       const sp = S * rand(0.35, 1.1), l = rand(0.35, 0.75);
       G.fx.push({
         k: 'dot', x: P.x + Math.cos(a) * rr, y: P.y + Math.sin(a) * rr,
@@ -475,11 +757,19 @@
       WH.fx.emitGhosts(P, ox, oy, P.x, P.y, S * CFG.pGhost, (x, y) => G.ghosts.push({ k: 'p', x, y, a: P.ang, l: CFG.ghostLife, l0: CFG.ghostLife }));
       P.dashT = Math.max(0, P.dashT - dt);
     } else {
-      const sp = S * CFG.walk * (P.on ? G.U.speed : CFG.slowMult);
+      const shMul = WH.shifters.current().speedMult || 1;
+      const sp = S * CFG.walk * (P.on ? G.U.speed : CFG.slowMult) * shMul;
       P.x += ux * sp * dt; P.y += uy * sp * dt;
       if (!P.on) G.stranded += dt;
     }
-    const pr = S * CFG.playerR;
+    // Queued knockback (e.g. crawler contact) moves a fixed total distance.
+    if (P.kbx || P.kby) {
+      const f = Math.min(1, dt * CFG.playerKbRate);
+      const mx = P.kbx * f, my = P.kby * f;
+      P.x += mx; P.y += my; P.kbx -= mx; P.kby -= my;
+      if (Math.hypot(P.kbx, P.kby) < 0.001) { P.kbx = 0; P.kby = 0; }
+    }
+    const pr = radius();
     P.x = Math.max(pr, Math.min(G.W - pr, P.x));
     P.y = Math.max(pr, Math.min(G.H - pr, P.y));
 
@@ -488,10 +778,28 @@
     if (Math.hypot(ax, ay) > 1) P.ang = Math.atan2(ay, ax);
     P.fire -= dt;
     if (P.fire <= 0) {
-      P.fire = (CFG.fireEvery / G.U.fire) * (P.haste ? CFG.hasteMult : 1);
-      const spread = CFG.spreadDeg * Math.PI / 180;
-      const a = P.ang + (Math.random() - 0.5) * spread;
-      WH.projectiles.spawnPlayerShot(P.x, P.y, Math.cos(a), Math.sin(a), a);
+      const sh = WH.shifters.current();
+      const fireMult = ((sh.fireIntervalMult || 1) / (sh.fireRateMult || 1)) /
+        (P.haste ? CFG.hasteSpeedMult : 1);
+      P.fire = (CFG.fireEvery / G.U.fire) * fireMult;
+      if (sh.attack === 'pulse') {
+        knightPulse(P, sh);
+      } else {
+        const spreadDeg = sh.id === 'necromancer' ? CFG.shifters.necroSpreadDeg : CFG.spreadDeg;
+        const spread = spreadDeg * Math.PI / 180;
+        const a = P.ang + (Math.random() - 0.5) * spread;
+        let heavy = false;
+        if (sh.id === 'gunner') {
+          P.shotN = (P.shotN || 0) + 1;
+          heavy = P.shotN % CFG.shifters.gunnerHeavyEvery === 0;
+        }
+        WH.projectiles.spawnPlayerShot(P.x, P.y, Math.cos(a), Math.sin(a), a, {
+          scale: heavy ? 1.6 : 1,
+          homing: !!sh.homing,
+          heavy,
+          life: sh.id === 'necromancer' ? CFG.shifters.necroShotLife : null
+        });
+      }
     }
 
     // regeneration: heal 1 HP on a timer; extra stacks shorten the interval
@@ -499,26 +807,54 @@
       P.regenT -= dt;
       if (P.regenT <= 0) {
         P.regenT = regenInterval();
-        if (P.hp < P.maxHp) { P.hp++; WH.fx.plusBurst(P.x, P.y); }
+        if (P.hp < P.maxHp) { P.hp++; WH.fx.plusBurst(P.x, P.y, COL.arrow); }
       }
     }
 
     emitParticles(dt, P.dashActive && G.U.dashAtk > 0, glowLevel());
   }
 
-  function hurt() {
+  // Queue a knockback displacement away from (sx, sy) totalling dist.
+  function knockback(sx, sy, dist) {
+    const P = G.P;
+    if (!P || !dist) return;
+    let dx = P.x - sx, dy = P.y - sy, d = Math.hypot(dx, dy);
+    if (d < 0.0001) { dx = -P.fx; dy = -P.fy; d = Math.hypot(dx, dy) || 1; }
+    P.kbx += dx / d * dist; P.kby += dy / d * dist;
+  }
+
+  // Returns true when the hit was processed (even if a shield absorbed it),
+  // false when it was ignored (dash/invulnerability/non-play).
+  function hurt(kind, attacker) {
     const P = G.P;
     // Dashing dodges every attack (contact, dasher, bullets and beams).
-    if (P.inv > 0 || P.dashActive || P.dashT > 0 || G.mode !== 'play') return;
-    // The shield has no hitbox of its own: it only absorbs an attack that
-    // already reached the player's hitbox, then breaks immediately.
+    if (P.inv > 0 || P.dashActive || P.dashT > 0 || G.mode !== 'play') return false;
+    // The shield protects from one instance of any damage source, is consumed
+    // only when an attack reaches the player hitbox, and knocks a close-range
+    // attacker back by the shield radius when it breaks.
     if (P.shield) {
       P.shield = false;
       WH.fx.explode(P.x, P.y, 16, 12, COL.help);
-      return;
+      if (attacker && attacker.hp > 0 && !attacker.blue) {
+        const sr = radius() * CFG.shieldRadiusMult;
+        const dx = attacker.x - P.x, dy = attacker.y - P.y;
+        const dl = Math.hypot(dx, dy) || 1;
+        if (kind === 'contact' || dl <= sr) {
+          WH.entity.knockback(attacker, dx / dl, dy / dl, sr);
+        }
+      }
+      return true;
     }
     P.hp--; P.inv = CFG.invuln; G.shake = 0.3;
-    if (P.hp <= 0) { G.mode = 'over'; WH.hud.setHint(); }
+    if (P.hp <= 0) {
+      P.hp = 0;
+      G.mode = 'over';
+      G.deathT = 0;
+      G.shake = 0;
+      G.keys = {};
+      WH.hud.setHint();
+    }
+    return true;
   }
 
   // Hollow glowing shield ring, 4x the player's radius.
@@ -529,6 +865,32 @@
     ctx.shadowColor = COL.help; ctx.shadowBlur = S * 1.4;
     ctx.globalAlpha = 0.82 + 0.18 * Math.sin(G.t * 4.5);
     ctx.beginPath(); ctx.arc(x, y, pr * CFG.shieldRadiusMult, 0, TAU); ctx.stroke();
+    ctx.restore();
+  }
+
+  // Commander UI: solid darker-blue circle (player color) marking the heal aura radius.
+  function drawCommanderAura(x, y) {
+    const S = G.S;
+    const R = CFG.shifters.commanderAuraRadius * WH.util.unit();
+    ctx.save();
+    ctx.strokeStyle = COL.arrow; ctx.lineWidth = Math.max(2, S * 0.12);
+    ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.stroke();
+    ctx.restore();
+  }
+
+  // Knight UI: dashed circular reticle showing the aim-forward pulse blast.
+  function drawKnightReticle(P, pr) {
+    const S = G.S;
+    const R = knightRadius();
+    const cx = P.x + Math.cos(P.ang) * (R + pr);
+    const cy = P.y + Math.sin(P.ang) * (R + pr);
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    ctx.strokeStyle = COL.accent; ctx.lineWidth = Math.max(1.5, S * 0.07);
+    ctx.setLineDash([S * 0.32, S * 0.22]);
+    ctx.lineDashOffset = -G.t * S * 1.5;
+    ctx.shadowColor = COL.accent; ctx.shadowBlur = S * 0.45;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.stroke();
     ctx.restore();
   }
 
@@ -552,8 +914,7 @@
   }
 
   function draw() {
-    if (G.mode === 'over') return;
-    const P = G.P, S = G.S, pr = S * CFG.playerR;
+    const P = G.P, S = G.S, pr = radius();
     const dashAtk = P.dashActive && G.U.dashAtk > 0;
     const glow = glowLevel();
     const flick = P.inv > 0 && Math.floor(P.inv * 14) % 2 === 0;
@@ -610,20 +971,26 @@
     }
     ctx.restore();
 
+    const sh = WH.shifters.current();
+    if (sh.id === 'commander') drawCommanderAura(P.x, P.y);
+    if (sh.attack === 'pulse') drawKnightReticle(P, pr);
     if (P.shield) drawShield(P.x, P.y, pr);
     drawPointer(P.x, P.y, P.ang, pr);
   }
 
-  WH.player = { reset, update, hurt, draw, dashDistance, regenInterval };
+  WH.player = { reset, update, hurt, knockback, draw, dashDistance, regenInterval, knightRadius, sizeMult, radius };
 })();
 
 /* ===== src/projectiles.js ===== */
-/* projectiles.js — owns player shots and enemy shots: creation, movement,
- * bounds filtering, collisions and drawing.
- * Reads: WH.G { pshots, eshots, enemies, P, W, H, S }, WH.CFG, WH.COL, WH.dom.ctx.
- * Exposes: WH.projectiles { spawnPlayerShot, spawnEnemyShot, spawnEnemyShotAt,
- *          spawnAkimboShot, spawnGunnerShot, updatePlayerShots, updateEnemyShots,
- *          drawEnemyShot, drawPlayerShot }.
+/* projectiles.js — owns blue shots (player shots incl. blue-entity shots) and
+ * red shots (red-entity shots): creation, source tracking, movement, bounds
+ * filtering, collisions (blue shots skip blue entities and damage red
+ * entities; red shots damage whichever blue entity they hit first — player
+ * or blue unit), drawing.
+ * Reads: WH.G { blueShots, redShots, entities, P, W, H, S }, WH.CFG, WH.COL, WH.dom.ctx.
+ * Exposes: WH.projectiles { spawnPlayerShot, spawnRedShot, spawnRedShotAt,
+ *          spawnAkimboShot, spawnBlueShot, spawnGunnerShot, updateBlueShots,
+ *          updateRedShots, drawRedShot, drawBlueShot }.
  */
 (function () {
   'use strict';
@@ -634,123 +1001,244 @@
   const ctx = WH.dom.ctx;
   const COL = WH.COL;
 
-  function spawnPlayerShot(x, y, cx, cy, a) {
-    const S = G.S;
-    G.pshots.push({
+  function spawnPlayerShot(x, y, cx, cy, a, opts) {
+    const S = G.S, o = opts || {};
+    const scale = o.scale == null ? 1 : o.scale;
+    G.blueShots.push({
       x: x + cx * S * 0.6, y: y + cy * S * 0.6,
-      vx: cx * CFG.shotSpeed * S, vy: cy * CFG.shotSpeed * S, a
+      vx: cx * CFG.shotSpeed * S, vy: cy * CFG.shotSpeed * S, a,
+      scale, homing: !!o.homing, heavy: !!o.heavy, playerShot: true,
+      life: o.life == null ? null : o.life
     });
   }
 
-  function spawnEnemyShotAt(x, y, ux, uy) {
+  function spawnRedShotAt(x, y, ux, uy, src) {
     const S = G.S;
-    G.eshots.push({
-      x, y, vx: ux * CFG.bulletSpeed * S, vy: uy * CFG.bulletSpeed * S
+    G.redShots.push({
+      x, y, vx: ux * CFG.bulletSpeed * S, vy: uy * CFG.bulletSpeed * S,
+      src: src || null
     });
   }
 
-  function spawnEnemyShot(e, ux, uy) {
-    spawnEnemyShotAt(e.x + ux * e.r, e.y + uy * e.r, ux, uy);
+  function spawnRedShot(e, ux, uy) {
+    spawnRedShotAt(e.x + ux * e.r, e.y + uy * e.r, ux, uy, e);
+  }
+
+  function spawnBlueShotAt(x, y, ux, uy, dmg) {
+    const S = G.S;
+    G.blueShots.push({
+      x, y, vx: ux * CFG.blueShotSpeed * S, vy: uy * CFG.blueShotSpeed * S,
+      a: Math.atan2(uy, ux), dmg: dmg == null ? CFG.blueShotDmg : dmg, blueShot: true
+    });
   }
 
   // Akimbo fires one bullet from the selected side barrel (-1 left, +1 right).
+  // Red instances add to red shots; blue instances add to blue shots.
   function spawnAkimboShot(e, ux, uy, side) {
     const r = e.r, px = -uy, py = ux;
     const off = r * CFG.akimboGunOffset;
     const fwd = r * (CFG.akimboGunGx + CFG.akimboGunLen);
-    spawnEnemyShotAt(e.x + ux * fwd + px * off * side, e.y + uy * fwd + py * off * side, ux, uy);
+    const x = e.x + ux * fwd + px * off * side, y = e.y + uy * fwd + py * off * side;
+    const dmg = CFG.blueShotDmg * (e.dmgMult == null ? 1 : e.dmgMult);
+    if (e.blue) spawnBlueShotAt(x, y, ux, uy, dmg);
+    else spawnRedShotAt(x, y, ux, uy, e);
   }
 
-  // Gunner miniboss fires an oval bullet at 3x standard speed from its muzzle.
+  // Blue shooter fires a blue player-style shot at its red target, scaled by
+  // the shooter's damage multiplier (0.75 for Commander Reinforcements).
+  function spawnBlueShot(e, ux, uy) {
+    const off = e.r * 1.25;
+    spawnBlueShotAt(e.x + ux * off, e.y + uy * off, ux, uy,
+      CFG.blueShotDmg * (e.dmgMult == null ? 1 : e.dmgMult));
+  }
+
+  // Gunner fires an oval bullet at 3x standard speed from its muzzle into its
+  // own faction's shot list (red shots for red instances, blue for blue).
   function spawnGunnerShot(e, a) {
     const S = G.S, ux = Math.cos(a), uy = Math.sin(a);
     const m = e.r * CFG.gunnerMuzzle;
-    G.eshots.push({
+    const shot = {
       x: e.x + ux * m, y: e.y + uy * m,
       vx: ux * CFG.bulletSpeed * CFG.gunnerShotSpeedMult * S,
       vy: uy * CFG.bulletSpeed * CFG.gunnerShotSpeedMult * S,
-      oval: true
-    });
+      oval: true, src: e
+    };
+    if (e.blue) {
+      shot.a = a;
+      shot.dmg = CFG.blueShotDmg * (e.dmgMult == null ? 1 : e.dmgMult);
+      shot.blueShot = true;
+      G.blueShots.push(shot);
+    } else {
+      G.redShots.push(shot);
+    }
   }
 
-  // Move, cull, hit enemies (1 damage, 0.07 s white flash), kill and clear dead.
-  function updatePlayerShots(dt) {
+  // Gunner heavy shot detonation: damages and knocks back every red entity
+  // within 2 Units (2 crawler diameters), with increased damage.
+  function detonateHeavyShot(b) {
+    const S = G.S, unit = WH.util.unit();
+    const R = CFG.shifters.gunnerHeavyRadius * unit;
+    const dmg = (G.U.dmg || 1) * CFG.shifters.gunnerHeavyDmgMult;
+    const targets = G.entities.filter(e => !e.blue && e.hp > 0 &&
+      Math.hypot(e.x - b.x, e.y - b.y) <= R + e.r);
+    for (const e of targets) {
+      if (e.hp <= 0 || e.blue) continue;
+      const dx = e.x - b.x, dy = e.y - b.y, d = Math.hypot(dx, dy) || 1;
+      WH.entity.hurtRed(e, dmg);
+      if (e.hp > 0) {
+        const kb = CFG.shifters.gunnerHeavyKnockback * unit;
+        WH.entity.knockback(e, dx / d, dy / d, kb);
+      }
+      if (G.U.slow > 0 && !e.blue) e.slowT = CFG.slowTime;
+    }
+    WH.fx.ring(b.x, b.y, R, COL.arrow);
+    WH.fx.explode(b.x, b.y, 24, 14, COL.arrow);
+  }
+
+  // Move blue shots, cull (incl. Necromancer 0.75s lifetime), apply Necromancer
+  // homing, hit red entities (per-shot dmg or U.dmg, 0.07 s white flash),
+  // detonate Gunner heavy shots, kill and clear dead.
+  function updateBlueShots(dt) {
     const S = G.S;
-    for (const b of G.pshots) { b.x += b.vx * dt; b.y += b.vy * dt; }
+    for (const b of G.blueShots) {
+      if (b.dead) continue;
+      if (b.life != null) {
+        b.life -= dt;
+        if (b.life <= 0) {
+          WH.fx.bulletExpire(b.x, b.y);
+          b.dead = true;
+          continue;
+        }
+      }
+      if (b.homing && !b.blueShot) {
+        let best = null, bd = Infinity;
+        for (const e of G.entities) {
+          if (e.blue || e.hp <= 0) continue;
+          const dd = Math.hypot(e.x - b.x, e.y - b.y);
+          if (dd < bd) { bd = dd; best = e; }
+        }
+        if (best) {
+          const sp = Math.hypot(b.vx, b.vy) || 1;
+          let a = Math.atan2(b.vy, b.vx);
+          const ta = Math.atan2(best.y - b.y, best.x - b.x);
+          const da = WH.util.wrap(ta - a);
+          const maxTurn = CFG.shifters.necroHomeTurn * dt;
+          a += Math.max(-maxTurn, Math.min(maxTurn, da));
+          b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp; b.a = a;
+        }
+      }
+      b.x += b.vx * dt; b.y += b.vy * dt;
+    }
     const pad = S * 3;
-    G.pshots = G.pshots.filter(b => b.x > -pad && b.x < G.W + pad && b.y > -pad && b.y < G.H + pad);
-    for (const b of G.pshots) {
-      for (const e of G.enemies) {
-        if (e.hp > 0 && Math.hypot(b.x - e.x, b.y - e.y) < e.r + S * 0.2) {
-          e.hp -= (G.U.dmg || 1); e.hit = 0.07; b.dead = true;
-          if (G.U.slow > 0) e.slowT = CFG.slowTime;
+    G.blueShots = G.blueShots.filter(b => !b.dead &&
+      b.x > -pad && b.x < G.W + pad && b.y > -pad && b.y < G.H + pad);
+    for (const b of G.blueShots) {
+      if (b.heavy) {
+        for (const e of G.entities) {
+          if (e.blue || e.hp <= 0) continue;
+          const hitR = e.r + S * 0.2 * (b.scale || 1);
+          if (Math.hypot(b.x - e.x, b.y - e.y) < hitR) {
+            detonateHeavyShot(b);
+            b.dead = true;
+            break;
+          }
+        }
+        continue;
+      }
+      for (const e of G.entities) {
+        if (e.blue || e.hp <= 0) continue;
+        if (Math.hypot(b.x - e.x, b.y - e.y) < e.r + S * 0.2 * (b.scale || 1)) {
+          e.hp -= (b.dmg || G.U.dmg || 1); e.hit = 0.07; b.dead = true;
+          if (G.U.slow > 0 && !b.blueShot) e.slowT = CFG.slowTime;
           WH.fx.explode(b.x, b.y, 3, 5);
-          if (e.hp <= 0) WH.enemy.killEnemy(e);
+          if (e.hp <= 0) WH.entity.killEntity(e);
           break;
         }
       }
     }
-    G.pshots = G.pshots.filter(b => !b.dead);
-    G.enemies = G.enemies.filter(e => e.hp > 0);
+    G.blueShots = G.blueShots.filter(b => !b.dead);
+    G.entities = G.entities.filter(e => e.hp > 0);
   }
 
-  // Move enemy bullets, damage the player on contact, then cull off-map shots.
-  function updateEnemyShots(dt) {
+  // Move red shots, damage whichever blue entity they hit first (player
+  // or blue unit), then cull dead/off-map shots.
+  function updateRedShots(dt) {
     const S = G.S, P = G.P;
     const pad = S * 3;
-    for (const b of G.eshots) {
+    for (const b of G.redShots) {
       b.x += b.vx * dt; b.y += b.vy * dt;
-      const bulletR = b.oval ? (CFG.gunnerShotLong + CFG.gunnerShotShort) / 2 : CFG.enemyShotR;
-      const hitR = S * (bulletR + CFG.enemyShotHitR);
-      if (!P.dashActive && Math.hypot(b.x - P.x, b.y - P.y) < hitR) { b.dead = true; WH.player.hurt(); }
+      const bulletR = b.oval ? (CFG.gunnerShotLong + CFG.gunnerShotShort) / 2 : CFG.redShotR;
+      const hitR = S * (bulletR + CFG.redShotHitR * WH.player.sizeMult());
+      if (!P.dashActive && Math.hypot(b.x - P.x, b.y - P.y) < hitR) {
+        b.dead = true; WH.player.hurt('shot', b.src);
+      } else {
+        for (const a of G.entities) {
+          if (!a.blue || a.hp <= 0) continue;
+          if (Math.hypot(b.x - a.x, b.y - a.y) < a.r + S * bulletR) {
+            b.dead = true; WH.entity.hurtBlue(a); break;
+          }
+        }
+      }
     }
-    G.eshots = G.eshots.filter(b => !b.dead && b.x > -pad && b.x < G.W + pad && b.y > -pad && b.y < G.H + pad);
+    G.redShots = G.redShots.filter(b => !b.dead && b.x > -pad && b.x < G.W + pad && b.y > -pad && b.y < G.H + pad);
   }
 
-  function drawEnemyShot(b) {
-    const S = G.S;
+  function drawRedShot(b) {
+    const S = G.S, pal = WH.pal(b.src && b.src.blue);
     ctx.save();
-    ctx.shadowColor = COL.red; ctx.shadowBlur = S * 0.9;
+    ctx.shadowColor = pal.glow; ctx.shadowBlur = S * 0.9;
     ctx.translate(b.x, b.y);
     if (b.oval) {                                               // gunner shots: oval along velocity
       ctx.rotate(Math.atan2(b.vy, b.vx));
       ctx.beginPath();
       ctx.ellipse(0, 0, S * CFG.gunnerShotLong, S * CFG.gunnerShotShort, 0, 0, TAU);
     } else {
-      ctx.beginPath(); ctx.arc(0, 0, S * CFG.enemyShotR, 0, TAU);
+      ctx.beginPath(); ctx.arc(0, 0, S * CFG.redShotR, 0, TAU);
     }
     ctx.fillStyle = '#fff'; ctx.fill();
-    ctx.lineWidth = 2; ctx.strokeStyle = COL.red; ctx.stroke();
+    ctx.lineWidth = 2; ctx.strokeStyle = pal.glow; ctx.stroke();
     ctx.restore();
   }
 
-  // White circle with a blue outline and no internal gradient; glow is 1.5x the old blur.
-  function drawPlayerShot(b) {
-    const S = G.S;
+  // White circle with a blue outline and no internal gradient; glow is 1.5x
+  // the old blur. Blue Gunner-style oval shots are velocity-aligned ellipses.
+  function drawBlueShot(b) {
+    const S = G.S, sc = b.scale || 1;
     ctx.save();
-    ctx.shadowColor = 'rgba(70,150,255,0.95)'; ctx.shadowBlur = S * 1.05;
-    ctx.beginPath(); ctx.arc(b.x, b.y, S * 0.24, 0, TAU);
+    ctx.shadowColor = 'rgba(70,150,255,0.95)'; ctx.shadowBlur = S * 1.05 * sc;
+    if (b.oval) {
+      ctx.translate(b.x, b.y);
+      ctx.rotate(Math.atan2(b.vy, b.vx));
+      ctx.beginPath();
+      ctx.ellipse(0, 0, S * CFG.gunnerShotLong, S * CFG.gunnerShotShort, 0, 0, TAU);
+    } else {
+      ctx.beginPath(); ctx.arc(b.x, b.y, S * 0.24 * sc, 0, TAU);
+    }
     ctx.fillStyle = '#fff'; ctx.fill();
     ctx.lineWidth = 2.5; ctx.strokeStyle = COL.arrow; ctx.stroke();
     ctx.restore();
   }
 
   WH.projectiles = {
-    spawnPlayerShot, spawnEnemyShot, spawnEnemyShotAt, spawnAkimboShot, spawnGunnerShot,
-    updatePlayerShots, updateEnemyShots, drawEnemyShot, drawPlayerShot
+    spawnPlayerShot, spawnRedShot, spawnRedShotAt, spawnAkimboShot, spawnBlueShot, spawnGunnerShot,
+    updateBlueShots, updateRedShots, drawRedShot, drawBlueShot, detonateHeavyShot
   };
 })();
 
 /* ===== src/map/windows.js ===== */
 /* windows.js — owns the window/platform model: creation, size + uniform
  * placement (slightly clustered, <= half-width overlap, low-HP adjacency),
- * spawn timer + immediate refill to the normal window cap (red enemy windows
- * are extra and never consume the cap), helpful teal windows (heal/shield/
- * haste/freeze trap), tele -> live -> blink -> dead lifecycle, blink safety
- * rule, red-window enemy telegraphs, platform support check and window drawing.
- * Reads: WH.G { wins, pending, enemies, t, lastBlink, spawnT, P, W, H, S },
+ * spawn timer + immediate refill to the normal window cap (red windows are
+ * extra and never consume the cap), helpful teal windows rolled from the
+ * current Shifter's pool (heal/bonusXp plus extraDash/haste/reinforce;
+ * consumed helpers revert to gray), tele -> live
+ * -> blink -> dead lifecycle, blink safety rule, red-window rune telegraphs,
+ * platform support check (player counts as supported/inside when any part of
+ * its hitbox circle overlaps a live/blink window rect, not just its center)
+ * and window drawing.
+ * Reads: WH.G { wins, pending, entities, t, lastBlink, spawnT, P, W, H, S },
  *        WH.CFG, WH.util, WH.COL, WH.dom.ctx, WH.difficulty, WH.player.dashDistance,
- *        WH.spawner.pickType, WH.fx.plusBurst.
+ *        WH.spawner.pickType, WH.fx.plusBurst/explode, WH.entity.makeEntity.
  * Exposes: WH.windows { make, randSize, place, spawnWindow, updateSpawnTimer,
  *          updateHelpful, update, canBlink, supported, draw }.
  */
@@ -762,25 +1250,48 @@
   const { rand, lerp, TAU, mix, rectGap, overlapFrac } = WH.util;
   const ctx = WH.dom.ctx;
   const COL = WH.COL;
-  const HELP_TYPES = ['heal', 'shield', 'haste', 'freeze'];
-  const HELP_LABELS = { heal: 'Heal', shield: 'Shield', haste: 'Haste', freeze: 'Freeze Trap' };
+  const HELP_LABELS = {
+    heal: 'Heal', bonusXp: 'Bonus XP', extraDash: 'Extra Dash',
+    shield: 'Shield', haste: 'Haste', freeze: 'Freeze Trap', reinforce: 'Reinforcements'
+  };
 
+  // Effective helper weight: base CFG weight, with the Speedrunner-only
+  // upgrade scaling Extra Dash weight by +CFG.shifters.speedrunnerDashRateStep
+  // per stack.
+  function helpWeight(h) {
+    const weights = CFG.helperWeights || {};
+    let w = weights[h] == null ? 1 : weights[h];
+    if (h === 'extraDash' && G.U && G.U.extraDashRate) {
+      w *= 1 + (CFG.shifters.speedrunnerDashRateStep || 0) * G.U.extraDashRate;
+    }
+    return w;
+  }
+
+  // Roll a helpful-window type from the current Shifter's pool using effective weights.
   function rollHelp(red) {
     if (red || Math.random() >= CFG.helpfulChance) return null;
-    return HELP_TYPES[(Math.random() * HELP_TYPES.length) | 0];
+    const pool = (WH.shifters && WH.shifters.current().helpers) || ['heal', 'bonusXp'];
+    let total = 0;
+    for (const h of pool) total += helpWeight(h);
+    let r = Math.random() * total;
+    for (const h of pool) {
+      r -= helpWeight(h);
+      if (r < 0) return h;
+    }
+    return pool[pool.length - 1];
   }
 
   function make(x, y, w, h, phase, teleDur, liveDur, red, helpOverride) {
     const help = red ? null : (helpOverride !== undefined ? helpOverride : rollHelp(false));
     return {
       x, y, w, h, phase, age: 0, teleDur, liveDur, blinkDur: CFG.blink,
-      red: !!red, enemy: !!red, help, used: false, fade: 0
+      red: !!red, redOrigin: !!red, help, used: false, fade: 0
     };
   }
 
   function normalCount() {
     let n = 0;
-    for (const w of G.wins) if (!w.enemy) n++;
+    for (const w of G.wins) if (!w.redOrigin) n++;
     return n;
   }
 
@@ -837,10 +1348,10 @@
     win.blinkDur = lerp(CFG.blink, CFG.blinkEnd, k);
     G.wins.push(win);
     if (red) {
-      // enemies are outlined inside the window while it telegraphs, and drop in when it goes live
-      let n = Math.round(lerp(CFG.redEnemiesStart, CFG.redEnemiesEnd, k) + rand(-0.5, 0.5));
-      n = Math.max(1, Math.min(n, WH.difficulty.enemyRoom()));
-      const r = G.S * CFG.enemyScale, barH = Math.max(8, G.S * 0.45);
+      // Red entities are outlined inside the window while it telegraphs, then drop in when it goes live.
+      let n = Math.round(lerp(CFG.redSpawnStart, CFG.redSpawnEnd, k) + rand(-0.5, 0.5));
+      n = Math.max(1, Math.min(n, WH.difficulty.redRoom()));
+      const r = G.S * CFG.entityScale, barH = Math.max(8, G.S * 0.45);
       for (let i = 0; i < n; i++) {
         G.pending.push({
           type: WH.spawner.pickType(), t: 0, dur: win.teleDur,
@@ -860,7 +1371,7 @@
     const c = place(CFG.overlapMax);
     if (!c) return false;
     addWindow(c, false, k);
-    if (G.t > CFG.redAfter && WH.difficulty.enemyRoom() >= 1 &&
+    if (G.t > CFG.redAfter && WH.difficulty.redRoom() >= 1 &&
         Math.random() < lerp(CFG.redStart, CFG.redEnd, k)) {
       const rc = place(CFG.overlapMax);
       if (rc) addWindow(rc, true, k);
@@ -871,7 +1382,7 @@
   // Keep the map at the normal window cap: any deficit (normal window expired
   // or target rose) is refilled immediately instead of waiting for the next
   // spawn tick; the faster spawn timer still drives regular attempts. Red
-  // enemy windows spawn as extras alongside refills and are never counted.
+  // windows spawn as extras alongside refills and are never counted.
   function updateSpawnTimer(dt, k) {
     G.spawnT -= dt;
     if (G.spawnT <= 0) {
@@ -895,49 +1406,114 @@
     return x >= w.x && x <= w.x + w.w && y >= w.y && y <= w.y + w.h;
   }
 
-  function supported() {
-    const P = G.P;
-    return G.wins.some(w => (w.phase === 'live' || w.phase === 'blink') && pointInWin(P.x, P.y, w));
+  // Circle-vs-rect overlap: the player counts as touching/standing on a window
+  // when any part of their hitbox circle overlaps the window rect (so narrow
+  // cracks between overlapping windows do not drop support mid-step).
+  function circleTouchesWin(x, y, r, w) {
+    const nx = Math.max(w.x, Math.min(x, w.x + w.w));
+    const ny = Math.max(w.y, Math.min(y, w.y + w.h));
+    const dx = x - nx, dy = y - ny;
+    return dx * dx + dy * dy <= r * r;
   }
 
-  // Apply helpful-window effects for the current frame. All buffs arm once on
-  // first entry: Heal/Shield trigger immediately, Freeze queues a trap, and
-  // Haste stays active for the rest of that window's lifetime (live + blink)
-  // even if the player steps off it. An activated freeze trap remains queued
-  // even if its window expires, then freezes every enemy inside its rect when
-  // the delay elapses for freezeDuration seconds.
+  function playerTouchesWin(w) {
+    const P = G.P;
+    return circleTouchesWin(P.x, P.y, WH.player.radius(), w);
+  }
+
+  function supported() {
+    return G.wins.some(w => (w.phase === 'live' || w.phase === 'blink') && playerTouchesWin(w));
+  }
+
+  // Apply helpful-window effects for the current frame. Every helper arms once
+  // on first entry and consumes the window, reverting it to normal gray:
+  // Heal (+2 HP and, for Commander, heals blue reinforcements in the rect),
+  // Bonus XP, Extra Dash (cooldown -> 0), Haste (+35% attack speed for 3s),
+  // and Reinforcements (Commander spawns 2-3 + count-upgrade blue crawlers at
+  // 75% base stats). Legacy Shield/Freeze branches remain unreachable.
+  // Commander reinforcement types by upgrade tier: shooters are always the
+  // most common improved type, followed by dashers, akimbos, and beamers
+  // (rarest). Tier 0 is crawlers only.
+  function commanderTypeWeights(tier) {
+    const t = Math.max(0, tier || 0);
+    if (t === 0) return { crawler: 1 };
+    return {
+      crawler: Math.max(0.1, 0.35 - 0.05 * t),
+      shooter: 0.45 + 0.10 * t,
+      dasher: 0.12 + 0.05 * t,
+      akimbo: 0.06 + 0.04 * t,
+      beamer: 0.02 + 0.025 * t
+    };
+  }
+
+  function pickCommanderType() {
+    const weights = commanderTypeWeights(G.U.allyTier || 0), types = Object.keys(weights);
+    let total = 0;
+    for (const k of types) total += weights[k];
+    let r = Math.random() * total;
+    for (const k of types) { r -= weights[k]; if (r < 0) return k; }
+    return 'crawler';
+  }
+
+  function spawnReinforcements(w) {
+    const S = G.S, r = S * CFG.entityScale, pad = r * 1.3;
+    const barH = Math.max(8, S * 0.45);
+    const x0 = w.x + Math.min(pad, w.w / 2), x1 = w.x + w.w - Math.min(pad, w.w / 2);
+    const y0 = w.y + Math.min(barH + pad, w.h / 2), y1 = w.y + w.h - Math.min(pad, w.h / 2);
+    const extra = CFG.shifters.commanderCountStep * (G.U.allyCount || 0);
+    const n = CFG.reinforceMin + ((Math.random() * (CFG.reinforceMax - CFG.reinforceMin + 1)) | 0) + extra;
+    for (let i = 0; i < n; i++) {
+      const type = pickCommanderType();
+      const x = x1 > x0 ? rand(x0, x1) : w.x + w.w / 2;
+      const y = y1 > y0 ? rand(y0, y1) : w.y + w.h / 2;
+      const e = WH.entity.makeEntity(type, x, y, true, {
+        hpMult: CFG.reinforceHpMult, dmgMult: CFG.reinforceDmgMult,
+        summoned: true, commanderAlly: true
+      });
+      G.entities.push(e);
+    }
+    WH.fx.explode(w.x + w.w / 2, w.y + w.h / 2, 18, 10, COL.arrow);
+  }
+
   function updateHelpful(dt) {
     const P = G.P;
     if (!P) return;
-    P.haste = false;
-    for (let i = G.traps.length - 1; i >= 0; i--) {
-      const t = G.traps[i];
-      t.t -= dt;
-      if (t.t <= 0) {
-        G.traps.splice(i, 1);
-        for (const e of G.enemies) {
-          if (pointInWin(e.x, e.y, t)) e.freezeT = Math.max(e.freezeT || 0, CFG.freezeDuration);
-        }
-      }
-    }
+    P.hasteT = Math.max(0, (P.hasteT || 0) - dt);
+    P.haste = P.hasteT > 0;
     for (const w of G.wins) {
       if (!w.help || w.phase === 'tele' || w.phase === 'dead') continue;
-      const inside = pointInWin(P.x, P.y, w);
-      if (w.help === 'haste') {
-        if (inside) w.used = true;                             // arm on first entry
-        if (w.used) P.haste = true;                            // lasts for the window's lifetime
-        continue;
-      }
-      if (!inside || w.used) continue;
+      if (!playerTouchesWin(w) || w.used) continue;
       w.used = true;
-      if (w.help === 'heal') {
+      const help = w.help;
+      w.help = null;                                           // consumed -> normal gray window
+      if (help === 'heal') {
         const before = P.hp;
         P.hp = Math.min(P.maxHp, P.hp + CFG.helpHeal);
-        if (P.hp > before) WH.fx.plusBurst(P.x, P.y);
-      } else if (w.help === 'shield') {
-        if (!P.shield) P.shield = true;                        // shields cannot stack
-      } else if (w.help === 'freeze') {
-        G.traps.push({ x: w.x, y: w.y, w: w.w, h: w.h, t: CFG.freezeDelay });
+        if (P.hp > before) WH.fx.plusBurst(P.x, P.y, COL.arrow);
+        // Commander's Heal window heals all blue reinforcements inside the rect at entry.
+        if (WH.shifters.is('commander')) {
+          for (const e of G.entities) {
+            if (e.blue && e.hp > 0 && pointInWin(e.x, e.y, w)) WH.entity.healBlue(e, CFG.helpHeal);
+          }
+        }
+      } else if (help === 'bonusXp') {
+        WH.xp.addXp(CFG.helpXp);
+      } else if (help === 'extraDash') {
+        P.cd = 0;
+        WH.fx.explode(P.x, P.y, 12, 8, COL.arrow);
+      } else if (help === 'shield') {
+        if (!P.shield) P.shield = true;                        // legacy unreachable helper
+      } else if (help === 'haste') {
+        P.hasteT = CFG.hasteDuration;
+        P.haste = true;
+      } else if (help === 'freeze') {
+        for (const e of G.entities) {
+          if (!e.blue && pointInWin(e.x, e.y, w)) {
+            e.freezeT = Math.max(e.freezeT || 0, CFG.freezeDuration);
+          }
+        }
+      } else if (help === 'reinforce') {
+        spawnReinforcements(w);
       }
     }
   }
@@ -949,7 +1525,7 @@
       if (w.fade > 0) w.fade = Math.max(0, w.fade - dt);
       if (w.phase === 'tele' && w.age >= w.teleDur) {
         w.phase = 'live'; w.age = 0;
-        if (w.red) { w.red = false; w.fade = CFG.redFade; }      // enemies drop in, then the window turns normal (still an enemy window)
+        if (w.red) { w.red = false; w.fade = CFG.redFade; }      // red entities drop in, then the window turns normal (still redOrigin)
       }
       else if (w.phase === 'live' && w.age >= w.liveDur && canBlink(w)) { w.phase = 'blink'; w.age = 0; G.lastBlink = G.t; }
       else if (w.phase === 'blink' && w.age >= w.blinkDur) { w.phase = 'dead'; }
@@ -1027,15 +1603,21 @@
   WH.windows = { make, randSize, place, spawnWindow, updateSpawnTimer, updateHelpful, update, canBlink, supported, draw };
 })();
 
-/* ===== src/enemies/enemy.js ===== */
-/* enemy.js — owns the enemy type registry WH.enemyTypes and all shared enemy
- * mechanics: makeEnemy, per-enemy update frame, separation, pending-outline
- * helper, spawn-in draw wrapper, hit/kill handling and dispatch to type files.
- * Reads: WH.G { enemies, pending, P, W, H, S, t, kills }, WH.CFG, WH.util,
+/* ===== src/entities/entity.js ===== */
+/* entity.js — owns the character type registry WH.entityTypes and all shared
+ * entity mechanics usable by either faction (red or blue): makeEntity,
+ * per-entity update frame (red targets the nearest blue entity = player or
+ * blue unit; blue targets the nearest red entity; 2.5x dash reach when dash
+ * upgrades owned), separation, knockback
+ * helper, blue-unit damage, pending-outline helper, spawn-in draw wrapper,
+ * hit/kill handling and dispatch to type files.
+ * Reads: WH.G { entities, pending, P, W, H, S, t, kills, U }, WH.CFG, WH.util,
  *        WH.COL, WH.dom.ctx, WH.difficulty, WH.fx, WH.xp, WH.player.
- * Exposes: WH.enemyTypes (filled by crawler.js/shooter.js/akimbo.js/gunner.js/dasher.js/beamer.js),
- *          WH.enemy { makeEnemy, updateEnemy, separateEnemies, drawEnemy,
- *                     drawPending, drawPendingOutline, drawShape, killEnemy }.
+ * Exposes: WH.entityTypes (filled by crawler.js/shooter.js/akimbo.js/gunner.js/dasher.js/beamer.js),
+ *          WH.entity { makeEntity, updateEntity, separateEntities, drawEntity,
+ *                      drawPending, drawPendingOutline, drawShape, killEntity,
+ *                      knockback, nearestRed, nearestBlue, hurtBlue, hurtRed,
+ *                      healBlue, commanderAura }.
  */
 (function () {
   'use strict';
@@ -1046,45 +1628,182 @@
   const ctx = WH.dom.ctx;
   const COL = WH.COL;
 
-  WH.enemyTypes = {};
+  WH.entityTypes = {};
 
-  function makeEnemy(type, x, y) {
-    const def = WH.enemyTypes[type];
+  // Faction flag: `blue` marks a blue entity; otherwise red. Optional opts
+  // carries per-instance multipliers (`hpMult`, `dmgMult`, `speedMult`,
+  // default 1) and blue summon flags used by Commander Reinforcements (75%
+  // base health and damage) and Necromancer raised allies.
+  function makeEntity(type, x, y, blue, opts) {
+    const def = WH.entityTypes[type];
     const base = def.hp();
     const P = G.P;
+    const hpMult = blue && opts && opts.hpMult != null ? opts.hpMult : 1;
+    const dmgMult = opts && opts.dmgMult != null ? opts.dmgMult : 1;
+    const speedMult = blue && opts && opts.speedMult != null ? opts.speedMult : 1;
+    const hp = blue ? base * hpMult : Math.round(base * WH.difficulty.hpScale(WH.difficulty.ramp()));
     return {
-      type, x, y, r: G.S * CFG.enemyScale * (def.scale || 1),
-      hp: Math.round(base * WH.difficulty.hpScale(WH.difficulty.ramp())),
+      type, x, y, r: G.S * CFG.entityScale * (def.scale || 1), blue: !!blue,
+      hp, hpMax: hp, dmgMult, speedMult,
+      summoned: !!(blue && opts && opts.summoned),
+      commanderAlly: !!(blue && opts && opts.commanderAlly),
+      necroAlly: !!(blue && opts && opts.necroAlly),
       age: 0, hit: 0, ang: Math.atan2(P.y - y, P.x - x), gacc: 0,
       strafeT: Math.random(), strafeDir: Math.random() < 0.5 ? -1 : 1, shootT: rand(0.8, 1.4),
       burstLeft: 0, burstT: 0, burstSide: -1,
       state: 'chase', st: 0, dcd: rand(0.8, 1.6), dvx: 0, dvy: 0, rt: 0, rdx: 0, rdy: 0,
       aimFrom: 0, aimDelta: 0, shotN: 0,
-      slowT: 0, freezeT: 0, kvx: 0, kvy: 0, lastDashHit: 0
+      slowT: 0, freezeT: 0, kvx: 0, kvy: 0, lastDashHit: 0, atkT: 0, invT: 0, healT: 0,
+      target: null
     };
   }
 
-  function updateEnemy(e, dt) {
+  // Heal a blue unit (used by Commander Heal windows and proximity healing).
+  function healBlue(e, amount) {
+    if (!e || !e.blue || e.hp <= 0) return false;
+    const before = e.hp, max = e.hpMax == null ? e.hp : e.hpMax;
+    e.hp = Math.min(max, e.hp + amount);
+    if (e.hp > before) {
+      WH.fx.plusBurst(e.x, e.y, WH.pal(e.blue).body);
+      return true;
+    }
+    return false;
+  }
+
+  // Convert a defeated red entity into a decaying blue ally for Necromancer.
+  // Raised allies start with 0.75x the base entity's max HP (multiplied by
+  // ally-health upgrade stacks).
+  function raiseAlly(e) {
+    const def = WH.entityTypes[e.type];
+    const baseHpMult = CFG.shifters.necroAllyBaseHpMult == null ? 1 : CFG.shifters.necroAllyBaseHpMult;
+    const haste = WH.shifters.allyHasteMult();
+    const hp = def.hp() * baseHpMult * WH.shifters.allyHpMult();
+    e.blue = true;
+    e.summoned = true; e.necroAlly = true; e.commanderAlly = false;
+    e.hp = hp; e.hpMax = hp;
+    e.dmgMult = haste; e.speedMult = haste;
+    e.slowT = 0; e.freezeT = 0; e.invT = 0; e.hit = 0; e.healT = 0;
+    e.kvx = 0; e.kvy = 0;
+    e.lastDashHit = 0; e.atkT = 0; e.target = null;
+    e.age = Math.max(e.age, CFG.spawnCooldown);
+    e.state = 'chase'; e.st = 0; e.burstLeft = 0; e.burstT = 0;
+    e.shootT = rand(0.8, 1.4); e.dcd = rand(0.8, 1.6);
+    e.rt = 0; e.aimFrom = 0; e.aimDelta = 0; e.shotN = 0;
+    e.beamLen = null; e.beamHit = false; e.beamHits = []; e.impactT = 0;
+    WH.fx.explode(e.x, e.y, 12, 10, COL.arrow);
+  }
+
+  // Commander passive: heal nearby living blue reinforcements over time.
+  function commanderAura(dt) {
+    if (!WH.shifters.is('commander') || !G.P) return;
+    const S = CFG.shifters;
+    const R = S.commanderAuraRadius * WH.util.unit();
+    for (const e of G.entities) {
+      if (!e.blue || e.hp <= 0 || !e.commanderAlly) continue;
+      const max = e.hpMax == null ? e.hp : e.hpMax;
+      if (e.hp >= max) continue;
+      if (Math.hypot(e.x - G.P.x, e.y - G.P.y) <= R + e.r) {
+        const before = e.hp;
+        e.hp = Math.min(max, e.hp + S.commanderAuraHeal * dt);
+        if (e.hp > before) {
+          e.healT = (e.healT || 0) + dt;
+          if (e.healT >= 0.5) { e.healT = 0; WH.fx.plusBurst(e.x, e.y, WH.pal(e.blue).body); }
+        }
+      }
+    }
+  }
+
+  // Add a decaying knockback impulse whose total displacement is ~dist.
+  function knockback(e, ux, uy, dist) {
+    if (!e || e.hp <= 0 || e.blue) return;
+    const v = dist * CFG.dashKbDecay;
+    e.kvx += ux * v; e.kvy += uy * v;
+  }
+
+  // Nearest living red entity (target for blue units).
+  function nearestRed(self) {
+    let best = null, bd = Infinity;
+    for (const o of G.entities) {
+      if (o === self || o.blue || o.hp <= 0) continue;
+      const dd = Math.hypot(o.x - self.x, o.y - self.y);
+      if (dd < bd) { bd = dd; best = o; }
+    }
+    return best;
+  }
+
+  // Nearest living blue target (player or blue unit) for a red entity.
+  function nearestBlue(self) {
+    let best = null, bd = Infinity;
+    if (G.P && G.P.hp > 0) { bd = Math.hypot(G.P.x - self.x, G.P.y - self.y); best = G.P; }
+    for (const o of G.entities) {
+      if (o === self || !o.blue || o.hp <= 0) continue;
+      const dd = Math.hypot(o.x - self.x, o.y - self.y);
+      if (dd < bd) { bd = dd; best = o; }
+    }
+    return best;
+  }
+
+  // Damage a blue unit; red units never call this on self.
+  // Returns true when the target exists and was hit (even while its brief
+  // post-hit invulnerability is active, so projectiles are still consumed).
+  function hurtBlue(a) {
+    if (!a || !a.blue || a.hp <= 0) return false;
+    if (a.invT > 0) return true;
+    a.hp -= 1; a.hit = 0.07; a.invT = CFG.blueInvuln;
+    WH.fx.explode(a.x, a.y, 4, 6, COL.arrow);
+    if (a.hp <= 0) killEntity(a);
+    return true;
+  }
+
+  // Damage a red entity from any blue-faction source (blue melee/beam or
+  // player shots); returns true when damage was applied. `amount` defaults
+  // to 1 (incoming damage is passed explicitly for upgrades/multipliers).
+  function hurtRed(a, amount) {
+    if (!a || a.blue || a.hp <= 0) return false;
+    a.hp -= amount == null ? 1 : amount; a.hit = 0.07;
+    WH.fx.explode(a.x, a.y, 3, 5);
+    if (a.hp <= 0) killEntity(a);
+    return true;
+  }
+
+  function updateEntity(e, dt) {
+    if (!e || e.hp <= 0) return;
     const k = WH.difficulty.ramp();
-    const P = G.P, S = G.S;
+    const P = G.P, S = G.S, blue = !!e.blue;
     e.age += dt;
     e.hit = Math.max(0, e.hit - dt);
+    if (e.invT > 0) e.invT = Math.max(0, e.invT - dt);
     if (e.slowT > 0) e.slowT = Math.max(0, e.slowT - dt);
     if (e.freezeT > 0) e.freezeT = Math.max(0, e.freezeT - dt);
-    const frozen = e.freezeT > 0;
+    const frozen = !blue && e.freezeT > 0;
     const ready = e.age >= CFG.spawnCooldown;
     const slow = (e.slowT > 0 && G.U.slow > 0)
       ? Math.max(1 - CFG.slowMax, 1 - (CFG.slowBase + CFG.slowPerStack * (G.U.slow - 1)))
       : 1;
-    const spd = WH.difficulty.speedScale(ready, k) * slow * (frozen ? 0 : 1);
-    const dx = P.x - e.x, dy = P.y - e.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+    const spd = blue ? (e.speedMult || 1) : WH.difficulty.speedScale(ready, k) * slow * (frozen ? 0 : 1);
+    // Necromancer raised allies continuously drain a fraction of max HP based
+    // on their current lifetime (base + 0.3s per lifetime upgrade stack).
+    if (blue && e.necroAlly) {
+      const max = e.hpMax == null ? e.hp : e.hpMax;
+      const life = Math.max(0.1, WH.shifters.allyLife());
+      e.hp -= (max / life) * dt;
+      if (e.hp <= 0) { e.hp = 0; killEntity(e); return; }
+    }
 
-    const def = WH.enemyTypes[e.type];
+    // Red entities target the nearest blue entity (player or blue unit);
+    // blue units target the nearest red entity.
+    const target = blue ? nearestRed(e) : nearestBlue(e);
+    e.target = target;
+    const tx = target ? target.x : e.x, ty = target ? target.y : e.y;
+    const dx = tx - e.x, dy = ty - e.y, dl = Math.hypot(dx, dy), d = target ? dl : 0;
+    const ux = dl > 0.0001 ? dx / dl : 0, uy = dl > 0.0001 ? dy / dl : 0;
+
+    const def = WH.entityTypes[e.type];
     const sx = e.x, sy = e.y;
-    def.update(e, dt, { k, ready, spd, ux, uy, d, frozen });
-    if (frozen) { e.x = sx; e.y = sy; }                      // frozen enemies cannot move at all
+    def.update(e, dt, { k, ready, spd, ux, uy, d, frozen, target });
+    if (frozen) { e.x = sx; e.y = sy; }                      // frozen red entities cannot move at all
 
-    // Knockback impulse from a dashing player decays over a few frames.
+    // Knockback impulse from a dashing player / shield burst decays over time.
     if (e.kvx || e.kvy) {
       if (frozen) { e.kvx = 0; e.kvy = 0; }
       else {
@@ -1096,37 +1815,76 @@
     }
     e.x = Math.max(e.r, Math.min(G.W - e.r, e.x));
     e.y = Math.max(e.r, Math.min(G.H - e.r, e.y));
-    const touching = d < e.r + S * 0.4;
-    e.touching = ready && touching;
-    // Contact damage is opt-in per type (dasher only while dashing; crawler always).
-    if (e.touching && def.contactHurts && def.contactHurts(e)) WH.player.hurt();
 
-    // Dash strike / knockback: each dash hits each enemy at most once.
-    if (P.dashActive && e.hp > 0 && e.lastDashHit !== P.dashN) {
+    if (blue) {
+      e.touching = false;
+      if (e.atkT > 0) e.atkT -= dt;
+      if (def.contactHurts && def.contactHurts(e)) {
+        if (e.type === 'crawler') {
+          // Blue crawlers sweep adjacent red entities, damage on a short
+          // cadence, and glow blue (via e.touching) while in contact.
+          if (target) for (const o of G.entities) {
+            if (o.blue || o.hp <= 0) continue;
+            if (Math.hypot(o.x - e.x, o.y - e.y) < e.r + o.r + S * 0.1) {
+              e.touching = true;
+              if (e.atkT <= 0 && hurtRed(o, e.dmgMult)) e.atkT = CFG.blueCrawlerHitEvery;
+              break;
+            }
+          }
+        } else if (target && d < e.r + target.r) {
+          // Other blue contact types (e.g. a blue dasher while dashing) hit
+          // their nearest red target on contact.
+          e.touching = true;
+          if (e.atkT <= 0 && hurtRed(target, e.dmgMult)) e.atkT = CFG.blueCrawlerHitEvery;
+        }
+      }
+    } else {
+      const tr = target === P ? S * 0.4 * WH.player.sizeMult() : (target ? target.r : S * 0.4);
+      const touching = !!target && d < e.r + tr;
+      e.touching = ready && touching;
+      // Contact damage is opt-in per type (dasher only while dashing; crawler always).
+      if (e.touching && def.contactHurts && def.contactHurts(e)) {
+        if (target === P) {
+          if (WH.player.hurt('contact', e) && def.playerKnockback) {
+            WH.player.knockback(e.x, e.y, e.r * def.playerKnockback);
+          }
+        } else if (target) {
+          hurtBlue(target);
+        }
+      }
+    }
+
+    // Merged dash strike/knockback: each dash hits each red entity at most
+    // once, reaches 2.5x the player's hitbox radius when the upgrade is owned
+    // (so it scales 1:1 with entity size), and each stack increases both
+    // damage and knockback. Without the upgrade, the legacy short reach also
+    // scales with entity size.
+    if (!blue && P.dashActive && e.hp > 0 && e.lastDashHit !== P.dashN) {
       const pdx = e.x - P.x, pdy = e.y - P.y, pd = Math.hypot(pdx, pdy);
-      if (pd < e.r + S * 0.4) {
+      const dashReach = G.U.dashAtk > 0
+        ? WH.player.radius() * CFG.dashRangeMult
+        : S * 0.4 * WH.player.sizeMult();
+      if (pd < e.r + dashReach) {
         e.lastDashHit = P.dashN;
         const nux = pd > 0.001 ? pdx / pd : P.dx;
         const nuy = pd > 0.001 ? pdy / pd : P.dy;
-        if (G.U.dashKb > 0) {
-          const push = CFG.dashKbSpeed * S * G.U.dashKb;
-          e.kvx += nux * push; e.kvy += nuy * push;
-        }
         if (G.U.dashAtk > 0) {
+          const push = CFG.dashKbSpeed * S * G.U.dashAtk;
+          e.kvx += nux * push; e.kvy += nuy * push;
           e.hp -= CFG.dashDmg * G.U.dashAtk;
           e.hit = 0.07;
           WH.fx.explode(e.x, e.y, 6, 9);
-          if (e.hp <= 0) WH.enemy.killEnemy(e);
+          if (e.hp <= 0) killEntity(e);
         }
       }
     }
   }
 
-  // Push overlapping enemies apart so they do not stack.
-  function separateEnemies() {
-    const enemies = G.enemies;
-    for (let i = 0; i < enemies.length; i++) for (let j = i + 1; j < enemies.length; j++) {
-      const a = enemies[i], b = enemies[j];
+  // Push overlapping entities apart so they do not stack.
+  function separateEntities() {
+    const entities = G.entities;
+    for (let i = 0; i < entities.length; i++) for (let j = i + 1; j < entities.length; j++) {
+      const a = entities[i], b = entities[j];
       const fa = a.freezeT > 0, fb = b.freezeT > 0;
       if (fa && fb) continue;
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = (a.r + b.r) * 0.95;
@@ -1148,36 +1906,37 @@
     ctx.strokeStyle = COL.red; ctx.lineWidth = 2;
     ctx.setLineDash([6, 5]); ctx.lineDashOffset = -G.t * 20;
     ctx.beginPath();
-    pathFn(G.S * CFG.enemyScale);
+    pathFn(G.S * CFG.entityScale);
     ctx.stroke();
     ctx.restore();
   }
 
   function drawPending(p) {
-    const def = WH.enemyTypes[p.type];
+    const def = WH.entityTypes[p.type];
     def.drawPending(p);
   }
 
   // Shared body paint for hit flash / charged glow; pathFn adds commands after beginPath.
   function drawShape(e, pathFn, charged) {
+    const pal = WH.pal(e.blue);
     ctx.beginPath();
     pathFn(e.r);
     if (charged) {
-      ctx.shadowColor = COL.red; ctx.shadowBlur = G.S * 1.2;
+      ctx.shadowColor = pal.glow; ctx.shadowBlur = G.S * 1.2;
       ctx.fillStyle = '#fff'; ctx.fill();
-      ctx.lineWidth = 3; ctx.strokeStyle = COL.red; ctx.stroke();
+      ctx.lineWidth = 3; ctx.strokeStyle = pal.glow; ctx.stroke();
     } else {
-      ctx.fillStyle = e.hit > 0 ? '#fff' : COL.red; ctx.fill();
-      ctx.lineWidth = 2; ctx.strokeStyle = COL.redEdge; ctx.stroke();
+      ctx.fillStyle = e.hit > 0 ? '#fff' : pal.body; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = pal.edge; ctx.stroke();
     }
   }
 
   // Spawn-in drop/scale/alpha wrapper; type draw() runs inside the transformed frame.
-  function drawEnemy(e) {
+  function drawEntity(e) {
     const drop = Math.max(0, 1 - e.age / 0.2);
     const sc = 1 + 0.6 * drop;
     const al = Math.min(1, 0.55 + 0.45 * Math.min(1, e.age / CFG.spawnCooldown));
-    const def = WH.enemyTypes[e.type];
+    const def = WH.entityTypes[e.type];
     ctx.save();
     ctx.translate(e.x, e.y);
     if (def.rotates) ctx.rotate(e.ang);
@@ -1195,27 +1954,36 @@
     }
   }
 
-  // Death: 24 red particles, a short radial flash, then kills++ and XP.
-  function killEnemy(e) {
-    WH.fx.explode(e.x, e.y, 24, 14);
+  // Death: 24 particles (blue for blue units, red for red), a short
+  // radial flash; only red-entity deaths count as kills and grant XP.
+  // Necromancer converts defeated red entities into decaying blue allies
+  // after awarding the kill and XP.
+  function killEntity(e) {
+    WH.fx.explode(e.x, e.y, 24, 14, e.blue ? COL.arrow : undefined);
     WH.fx.flash(e.x, e.y, 0.2);
+    if (e.blue) return;
     G.kills++;
-    WH.xp.addXp();
+    WH.xp.addXp(WH.xp.gainFor(e.type));
+    if (WH.shifters.is('necromancer')) raiseAlly(e);
   }
 
-  WH.enemy = {
-    makeEnemy, updateEnemy, separateEnemies, drawEnemy, drawPending,
-    drawPendingOutline, drawShape, killEnemy
+  WH.entity = {
+    makeEntity, updateEntity, separateEntities, drawEntity, drawPending,
+    drawPendingOutline, drawShape, killEntity, knockback, nearestRed, nearestBlue,
+    hurtBlue, hurtRed, healBlue, commanderAura
   };
 })();
 
-/* ===== src/enemies/crawler.js ===== */
-/* crawler.js — owns the crawler enemy ('crawler'): a slow contact grunt that
- * moves straight at the player. Two smaller staggered circles swing front/back
- * like dragging hands; it glows red like a charging dasher while touching the
- * player to deal damage.
- * Reads: WH.G { P, S }, WH.CFG, WH.util, WH.dom.ctx, WH.COL, WH.enemy helpers.
- * Exposes: registers WH.enemyTypes.crawler.
+/* ===== src/entities/crawler.js ===== */
+/* crawler.js — owns the crawler entity type ('crawler'): a slow contact grunt
+ * that moves straight at its target (nearest blue entity for red instances,
+ * nearest red entity for blue instances; palette-agnostic colors). Two
+ * smaller staggered circles swing front/back like dragging hands. Red
+ * instances glow while touching a blue target and knock the player back by
+ * twice the crawler's body diameter (4r); blue instances glow blue and deal
+ * contact damage to nearby red entities on a short cadence.
+ * Reads: WH.G { P, S, entities }, WH.CFG, WH.util, WH.dom.ctx, WH.entity helpers.
+ * Exposes: registers WH.entityTypes.crawler.
  */
 (function () {
   'use strict';
@@ -1226,24 +1994,28 @@
   const ctx = WH.dom.ctx;
   const COL = WH.COL;
 
-  function drawArm(x, y, r, touching) {
+  function drawArm(x, y, r, touching, blue) {
+    const pal = WH.pal(blue);
     ctx.save();
-    if (touching) { ctx.shadowColor = COL.red; ctx.shadowBlur = G.S * 1.2; }
+    if (touching) { ctx.shadowColor = pal.glow; ctx.shadowBlur = G.S * 1.2; }
     ctx.beginPath(); ctx.arc(x, y, r, 0, TAU);
-    ctx.fillStyle = touching ? '#fff' : COL.red;
+    ctx.fillStyle = touching ? '#fff' : pal.body;
     ctx.fill();
-    ctx.lineWidth = 2; ctx.strokeStyle = touching ? COL.red : COL.redEdge; ctx.stroke();
+    ctx.lineWidth = 2; ctx.strokeStyle = touching ? pal.glow : pal.edge;
+    ctx.stroke();
     ctx.restore();
   }
 
-  WH.enemyTypes.crawler = {
+  WH.entityTypes.crawler = {
     hp: () => CFG.crawlerHp,
     rotates: true,
 
-    // Crawlers are the one non-dasher contact threat.
+    // Red crawlers are the one non-dasher contact threat. On contact they
+    // knock the player back by twice the crawler's body diameter (4 * radius).
     contactHurts() {
       return true;
     },
+    playerKnockback: 4,
 
     update(e, dt, frame) {
       const { spd, ux, uy } = frame;
@@ -1259,25 +2031,27 @@
       const swing = Math.cos(phase) * e.r * CFG.crawlerArmSwing;
       const off = e.r * CFG.crawlerArmOffset;
       const ar = e.r * CFG.crawlerArmRadius;
-      drawArm(swing, -off, ar, e.touching);
-      drawArm(-swing, off, ar, e.touching);
-      WH.enemy.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), !!e.touching);
+      drawArm(swing, -off, ar, e.touching, e.blue);
+      drawArm(-swing, off, ar, e.touching, e.blue);
+      WH.entity.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), !!e.touching);
     },
 
     drawPending(p) {
-      WH.enemy.drawPendingOutline(p, false, r => ctx.arc(0, 0, r, 0, TAU));
+      WH.entity.drawPendingOutline(p, false, r => ctx.arc(0, 0, r, 0, TAU));
     }
   };
 })();
 
-/* ===== src/enemies/shooter.js ===== */
-/* shooter.js — owns the shooter enemy ('shooter'): moves straight toward the
- * player, stops once inside its 35%-increased range, never strafes, and only
- * fires aimed bullets from its gun barrel while the player is in range at a
+/* ===== src/entities/shooter.js ===== */
+/* shooter.js — owns the shooter entity type ('shooter'): moves straight toward
+ * its target, stops once inside its 35%-increased range, never strafes, and
+ * fires aimed bullets from its gun barrel while the target is in range at a
  * base cadence of 1 shot per 1.5s (+50% attack speed inside close range).
- * Reads: WH.G { P, S }, WH.CFG, WH.util, WH.dom.ctx, WH.COL, WH.projectiles,
- *        WH.difficulty.cooldownScale, WH.enemy helpers.
- * Exposes: registers WH.enemyTypes.shooter.
+ * Red instances fire red shots at blue targets; blue instances chase the
+ * nearest red entity and fire blue shots.
+ * Reads: WH.G { P, S }, WH.CFG, WH.util, WH.dom.ctx, WH.projectiles,
+ *        WH.difficulty.cooldownScale, WH.entity helpers.
+ * Exposes: registers WH.entityTypes.shooter.
  */
 (function () {
   'use strict';
@@ -1290,22 +2064,43 @@
 
   // Small rectangle protruding from the body in the attack direction.
   function drawGun(e) {
-    const r = e.r, gw = r * 0.95, gh = r * 0.4, gx = r * 0.55;
+    const r = e.r, gw = r * 0.95, gh = r * 0.4, gx = r * 0.55, pal = WH.pal(e.blue);
     ctx.save();
     ctx.rotate(e.ang);
-    ctx.fillStyle = COL.red; ctx.strokeStyle = COL.redEdge; ctx.lineWidth = 2;
+    ctx.fillStyle = pal.body;
+    ctx.strokeStyle = pal.edge;
+    ctx.lineWidth = 2;
     ctx.fillRect(gx, -gh / 2, gw, gh);
     ctx.strokeRect(gx, -gh / 2, gw, gh);
     ctx.restore();
   }
 
-  WH.enemyTypes.shooter = {
+  WH.entityTypes.shooter = {
     hp: () => CFG.shooterHp,
     rotates: false,
 
     update(e, dt, frame) {
-      const { k, ready, spd, ux, uy, d } = frame;
+      const { k, ready, spd, ux, uy, d, target } = frame;
       const S = G.S, range = CFG.shooterRange * S;
+
+      // Blue shooter: chases and fires blue shots at the nearest red entity.
+      if (e.blue) {
+        if (!target) return;
+        e.ang = Math.atan2(uy, ux);
+        if (d > range) {
+          e.x += ux * CFG.shooterSpeed * S * spd * dt;
+          e.y += uy * CFG.shooterSpeed * S * spd * dt;
+        }
+        if (ready && d <= range) {
+          e.shootT -= dt;
+          if (e.shootT <= 0) {
+            e.shootT = rand(CFG.shooterShootEvery[0], CFG.shooterShootEvery[1]);
+            WH.projectiles.spawnBlueShot(e, ux, uy);
+          }
+        }
+        return;
+      }
+
       e.ang = Math.atan2(uy, ux);
       if (d > range) {                                          // close in, then stop at range
         e.x += ux * CFG.shooterSpeed * S * spd * dt;
@@ -1314,7 +2109,7 @@
       if (ready && d <= range) {
         e.shootT -= dt;
         if (e.shootT <= 0) {
-          WH.projectiles.spawnEnemyShot(e, ux, uy);
+          WH.projectiles.spawnRedShot(e, ux, uy);
           let interval = rand(CFG.shooterShootEvery[0], CFG.shooterShootEvery[1]) *
             WH.difficulty.cooldownScale(k);                     // base: 1 shot per 1.5s
           if (d < CFG.shooterCloseRange * S) interval /= CFG.shooterCloseRate; // +50% inside close range
@@ -1325,23 +2120,24 @@
 
     draw(e) {
       drawGun(e);
-      WH.enemy.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), false);
+      WH.entity.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), false);
     },
 
     drawPending(p) {
-      WH.enemy.drawPendingOutline(p, false, r => ctx.arc(0, 0, r, 0, TAU));
+      WH.entity.drawPendingOutline(p, false, r => ctx.arc(0, 0, r, 0, TAU));
     }
   };
 })();
 
-/* ===== src/enemies/akimbo.js ===== */
-/* akimbo.js — owns the akimbo enemy ('akimbo'): a shooter variant with two
- * short side-by-side gun rectangles. It strafes and keeps range, firing 2-shot
- * bursts 0.3s apart (alternating barrels) every 2.5s. Inside strafing range it
- * fires 4-shot bursts every 1.5s. Draw + pending outline.
- * Reads: WH.G { P, S }, WH.CFG, WH.util, WH.dom.ctx, WH.COL, WH.projectiles,
- *        WH.difficulty.cooldownScale, WH.enemy helpers.
- * Exposes: registers WH.enemyTypes.akimbo.
+/* ===== src/entities/akimbo.js ===== */
+/* akimbo.js — owns the akimbo entity type ('akimbo'): a shooter variant with
+ * two short side-by-side gun rectangles and a faction-aware palette. It
+ * strafes and keeps range, firing 2-shot bursts 0.3s apart (alternating
+ * barrels) every 2.5s. Inside strafing range it fires 4-shot bursts every
+ * 1.5s. Draw + pending outline.
+ * Reads: WH.G { P, S }, WH.CFG, WH.util, WH.dom.ctx, WH.projectiles,
+ *        WH.difficulty.cooldownScale, WH.entity helpers.
+ * Exposes: registers WH.entityTypes.akimbo.
  */
 (function () {
   'use strict';
@@ -1354,10 +2150,10 @@
 
   function drawGuns(e) {
     const r = e.r, gw = r * CFG.akimboGunLen, gh = r * CFG.akimboGunW;
-    const gx = r * CFG.akimboGunGx, off = r * CFG.akimboGunOffset;
+    const gx = r * CFG.akimboGunGx, off = r * CFG.akimboGunOffset, pal = WH.pal(e.blue);
     ctx.save();
     ctx.rotate(e.ang);
-    ctx.fillStyle = COL.red; ctx.strokeStyle = COL.redEdge; ctx.lineWidth = 2;
+    ctx.fillStyle = pal.body; ctx.strokeStyle = pal.edge; ctx.lineWidth = 2;
     for (const s of [-1, 1]) {
       const y = s * off - gh / 2;
       ctx.fillRect(gx, y, gw, gh);
@@ -1366,7 +2162,7 @@
     ctx.restore();
   }
 
-  WH.enemyTypes.akimbo = {
+  WH.entityTypes.akimbo = {
     hp: () => CFG.akimboHp,
     rotates: false,
 
@@ -1416,26 +2212,26 @@
 
     draw(e) {
       drawGuns(e);
-      WH.enemy.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), false);
+      WH.entity.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), false);
     },
 
     drawPending(p) {
-      WH.enemy.drawPendingOutline(p, false, r => ctx.arc(0, 0, r, 0, TAU));
+      WH.entity.drawPendingOutline(p, false, r => ctx.arc(0, 0, r, 0, TAU));
     }
   };
 })();
 
-/* ===== src/enemies/gunner.js ===== */
-/* gunner.js — owns the Gunner miniboss ('gunner'): a 1.5x-size red minigun
+/* ===== src/entities/gunner.js ===== */
+/* gunner.js — owns the Gunner miniboss type ('gunner'): a 1.5x-size minigun
  * variant (half the old 3x size) that slowly drifts while preferring the map
- * center. Every attack it rotates to a random direction over 1s while a
- * 2s holographic 45-degree telegraph shows a full-length 15%-opacity cone and
- * a 50%-opacity cone expanding to match it. It then fires for 3s (23
- * 30%-larger oval, 3x-speed bullets every 0.2/1.5s inside the 45-degree arc).
- * Draw/pending/overlay.
- * Reads: WH.G { P, W, H, S }, WH.CFG, WH.util, WH.dom.ctx, WH.COL,
- *        WH.projectiles, WH.enemy helpers.
- * Exposes: registers WH.enemyTypes.gunner (with drawBeam telegraph hook).
+ * center. Not counted toward the regular red-entity cap. Every attack it
+ * rotates to a random direction over 1s while a 2s holographic 45-degree
+ * telegraph shows a full-length 15%-opacity cone and a 50%-opacity cone
+ * expanding to match it. It then fires for 3s (23 30%-larger oval, 3x-speed
+ * bullets every 0.2/1.5s inside the 45-degree arc). Draw/pending/overlay.
+ * Reads: WH.G { P, W, H, S }, WH.CFG, WH.util, WH.dom.ctx, WH.projectiles,
+ *        WH.entity helpers.
+ * Exposes: registers WH.entityTypes.gunner (with drawBeam telegraph hook).
  */
 (function () {
   'use strict';
@@ -1453,12 +2249,12 @@
   }
 
   // Filled 45-degree holographic sector centered on the +x aiming direction.
-  function drawSector(radius, alpha) {
+  function drawSector(pal, radius, alpha) {
     if (radius <= 0) return;
     const half = CFG.gunnerArcDeg * Math.PI / 360;
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = COL.red; ctx.strokeStyle = COL.red;
+    ctx.fillStyle = pal.glow; ctx.strokeStyle = pal.glow;
     ctx.lineWidth = Math.max(2, G.S * 0.07);
     ctx.beginPath();
     ctx.moveTo(0, 0);
@@ -1471,24 +2267,24 @@
 
   // Static max-length 15% cone + growing 50% cone that catches up over 2s.
   function drawTelegraph(e) {
-    const maxLen = CFG.gunnerArcLen * G.S;
+    const maxLen = CFG.gunnerArcLen * G.S, pal = WH.pal(e.blue);
     const p = Math.max(0, Math.min(1, e.st / CFG.gunnerTele));
     ctx.save();
     ctx.translate(e.x, e.y);
     ctx.rotate(e.ang);
-    drawSector(maxLen, 0.15);
-    drawSector(maxLen * p, 0.50);
+    drawSector(pal, maxLen, 0.15);
+    drawSector(pal, maxLen * p, 0.50);
     ctx.restore();
   }
 
-  // Red monochrome minigun: three parallel same-length rectangle barrels
-  // sticking out of the body circle, a very thick muzzle block spanning all
-  // three at the end, a thin mid clamp as wide as a barrel, and a slightly
-  // thicker base clamp between the barrels and the circle.
+  // Minigun: three parallel same-length rectangle barrels sticking out of the
+  // body circle, a very thick muzzle block spanning all three at the end, a
+  // thin mid clamp as wide as a barrel, and a slightly thicker base clamp
+  // between the barrels and the circle. Palette comes from the entity faction.
   function drawGun(e) {
-    const r = e.r;
-    const body = e.hit > 0 ? '#fff' : COL.red;
-    const edge = e.hit > 0 ? COL.red : COL.redEdge;
+    const r = e.r, pal = WH.pal(e.blue);
+    const body = e.hit > 0 ? '#fff' : pal.body;
+    const edge = e.hit > 0 ? pal.glow : pal.edge;
     const lw = Math.max(2, r * 0.05);
     const bh = r * 0.13, gap = r * 0.12;                      // barrel thickness / spacing
     const span = bh * 3 + gap * 2;                            // combined height of the 3 barrels
@@ -1507,10 +2303,11 @@
     ctx.restore();
   }
 
-  WH.enemyTypes.gunner = {
+  WH.entityTypes.gunner = {
     hp: () => CFG.gunnerHp,
     scale: CFG.gunnerScale,
     rotates: true,
+    excludeCap: true,                                          // miniboss: never counted toward the regular red-entity cap
 
     update(e, dt, frame) {
       const { ready, spd, ux, uy } = frame;
@@ -1554,12 +2351,12 @@
 
     draw(e) {
       drawGun(e);
-      WH.enemy.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), false);
+      WH.entity.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), false);
     },
 
     drawPending(p) {
-      const r = G.S * CFG.enemyScale * CFG.gunnerScale;
-      WH.enemy.drawPendingOutline(p, false, () => ctx.arc(0, 0, r, 0, TAU));
+      const r = G.S * CFG.entityScale * CFG.gunnerScale;
+      WH.entity.drawPendingOutline(p, false, () => ctx.arc(0, 0, r, 0, TAU));
     },
 
     // World-space overlay pass (same hook as beamer beams).
@@ -1569,14 +2366,17 @@
   };
 })();
 
-/* ===== src/enemies/dasher.js ===== */
-/* dasher.js — owns the dasher enemy ('dasher'): chases,
- * telegraphs a stationary charge with inward red particles and a dashed
+/* ===== src/entities/dasher.js ===== */
+/* dasher.js — owns the dasher entity type ('dasher'): chases its target,
+ * telegraphs a stationary charge with inward particles and a dashed
  * attack arrow, dashes with spaced afterimages, recovers and cools down.
- * Only its dashing state deals contact damage.
- * Reads: WH.G { P, S, fx, ghosts }, WH.CFG, WH.util, WH.dom.ctx, WH.COL,
- *        WH.fx, WH.difficulty.cooldownScale, WH.enemy helpers.
- * Exposes: registers WH.enemyTypes.dasher.
+ * Draws two rear triangular fins behind its body that glow (white with a
+ * faction-colored outline/blur) during the charge/dash attack, matching the
+ * body. Only its dashing state deals contact damage. Palette comes from the
+ * entity faction.
+ * Reads: WH.G { P, S, fx, ghosts }, WH.CFG, WH.util, WH.dom.ctx, WH.fx,
+ *        WH.difficulty.cooldownScale, WH.entity helpers.
+ * Exposes: registers WH.entityTypes.dasher.
  */
 (function () {
   'use strict';
@@ -1591,16 +2391,41 @@
     ctx.moveTo(r * 1.1, 0); ctx.lineTo(-r * 0.65, -r * 0.95); ctx.lineTo(-r * 0.65, r * 0.95); ctx.closePath();
   }
 
+  // Two small triangular fins trailing behind the body (one per side); their
+  // bases sit under the main triangle so they read as shapes behind it.
+  function rearFinsPath(r) {
+    const bx = -r * 0.5, tx = -r * 1.25, outer = r * 0.8, inner = r * 0.18, tip = r * 0.46;
+    ctx.moveTo(bx, -outer); ctx.lineTo(tx, -tip); ctx.lineTo(bx, -inner); ctx.closePath();
+    ctx.moveTo(bx, inner); ctx.lineTo(tx, tip); ctx.lineTo(bx, outer); ctx.closePath();
+  }
+
+  // Rear fins use the faction palette normally and glow white/faction-colored
+  // during the charge telegraph and dash, matching the charged body.
+  function drawRearFins(e, charged) {
+    const pal = WH.pal(e.blue);
+    ctx.save();
+    if (charged) {
+      ctx.shadowColor = pal.glow; ctx.shadowBlur = G.S * 1.2;
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = pal.glow; ctx.lineWidth = 3;
+    } else {
+      ctx.fillStyle = pal.body; ctx.strokeStyle = pal.edge; ctx.lineWidth = 2;
+    }
+    ctx.beginPath();
+    rearFinsPath(e.r);
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
   // Dashed attack line that grows from 0 to the full dash distance during charge.
   function drawChargeArrow(e) {
-    const p = Math.min(1, e.st / CFG.chargeTime);
+    const p = Math.min(1, e.st / CFG.chargeTime), pal = WH.pal(e.blue);
     const maxLen = CFG.dasherDashSpeed * CFG.dasherDashTime * G.S;
     const start = e.r, end = start + maxLen * p;
     if (end <= start) return;
     const head = Math.min(G.S * 0.9, (end - start) * 0.35 + G.S * 0.25);
     ctx.save();
     ctx.globalAlpha *= 0.35 + 0.65 * p;
-    ctx.strokeStyle = COL.red; ctx.lineWidth = 2.5;
+    ctx.strokeStyle = pal.glow; ctx.lineWidth = 2.5;
     ctx.setLineDash([G.S * 0.55, G.S * 0.4]);
     ctx.beginPath(); ctx.moveTo(start, 0); ctx.lineTo(end, 0); ctx.stroke();
     ctx.setLineDash([]);
@@ -1611,7 +2436,7 @@
     ctx.restore();
   }
 
-  WH.enemyTypes.dasher = {
+  WH.entityTypes.dasher = {
     hp: () => CFG.dasherHp,
     rotates: true,
 
@@ -1631,9 +2456,9 @@
       } else if (e.state === 'charge') {
         e.st += dt;
         e.ang = Math.atan2(uy, ux);
-        for (let i = 0; i < 2; i++) {                            // red particles stream in toward the dasher
+        for (let i = 0; i < 2; i++) {                            // particles stream in toward the dasher
           const a = Math.random() * TAU, R = S * rand(2.4, 3.6), l = 0.3;
-          G.fx.push({ k: 'dot', x: e.x + Math.cos(a) * R, y: e.y + Math.sin(a) * R, vx: -Math.cos(a) * R / l, vy: -Math.sin(a) * R / l, l, l0: l, s: S * rand(0.07, 0.14), drag: 0 });
+          G.fx.push({ k: 'dot', x: e.x + Math.cos(a) * R, y: e.y + Math.sin(a) * R, vx: -Math.cos(a) * R / l, vy: -Math.sin(a) * R / l, l, l0: l, s: S * rand(0.07, 0.14), drag: 0, c: e.blue ? COL.arrow : undefined });
         }
         if (e.st >= CFG.chargeTime) {
           e.state = 'dash'; e.st = 0; e.gacc = S * CFG.tGhost;
@@ -1645,7 +2470,7 @@
         if (!frozen) {
           const ox = e.x, oy = e.y;
           e.x += e.dvx * dt; e.y += e.dvy * dt;
-          WH.fx.emitGhosts(e, ox, oy, e.x, e.y, S * CFG.tGhost, (x, y) => G.ghosts.push({ k: 'd', x, y, a: e.ang, l: CFG.ghostLife, l0: CFG.ghostLife }));
+          WH.fx.emitGhosts(e, ox, oy, e.x, e.y, S * CFG.tGhost, (x, y) => G.ghosts.push({ k: 'd', x, y, a: e.ang, blue: e.blue, l: CFG.ghostLife, l0: CFG.ghostLife }));
         }
         if (e.st >= CFG.dasherDashTime) { e.state = 'recover'; e.st = 0; }
       } else {
@@ -1660,23 +2485,30 @@
     draw(e) {
       if (e.state === 'charge') drawChargeArrow(e);
       const charged = e.state === 'charge' || e.state === 'dash';
-      WH.enemy.drawShape(e, dasherPath, charged);
+      drawRearFins(e, charged);
+      WH.entity.drawShape(e, dasherPath, charged);
     },
 
     drawPending(p) {
-      WH.enemy.drawPendingOutline(p, true, dasherPath);
+      WH.entity.drawPendingOutline(p, true, r => { dasherPath(r); rearFinsPath(r); });
     }
   };
 })();
 
-/* ===== src/enemies/beamer.js ===== */
-/* beamer.js — owns the beamer enemy ('beamer'): creeps in,
- * freezes/tracks its aim while telegraphing a map-wide beam, fires, recoils
- * half a side length, recovers and cools down; includes aim-rect/front-glow/
- * beam drawing and pending outline.
- * Reads: WH.G { P, W, H, S, fx, t, mode }, WH.CFG, WH.util, WH.dom.ctx, WH.COL,
- *        WH.player.hurt, WH.fx.explode, WH.enemy helpers.
- * Exposes: registers WH.enemyTypes.beamer (with optional drawBeam hook).
+/* ===== src/entities/beamer.js ===== */
+/* beamer.js — owns the beamer entity type ('beamer'): creeps in, freezes/
+ * tracks its aim while telegraphing a map-wide beam, fires, recoils half a
+ * side length, recovers and cools down; includes aim-rect/front-glow/beam
+ * drawing and pending outline. A beam stops at its first opposing target
+ * (player or opposite-faction entity) instead of breaking, clipping itself at
+ * the point of contact with square spark particles and a light burst; draws
+ * its beam clipped to that point. The beam re-scans targets every fire frame:
+ * it extends back to full length if the blocker moves out of the beam or is
+ * destroyed, and clips at any new first blocker (each target is damaged at
+ * most once per beam). Palette is faction-agnostic.
+ * Reads: WH.G { P, W, H, S, fx, t, mode, entities }, WH.CFG, WH.util, WH.dom.ctx,
+ *        WH.COL, WH.player.hurt, WH.fx.beamImpact/beamSpark/beamGlow, WH.entity helpers.
+ * Exposes: registers WH.entityTypes.beamer (with optional drawBeam hook).
  */
 (function () {
   'use strict';
@@ -1693,20 +2525,20 @@
 
   // Aim telegraph drawn in the beamer's rotated/scaled frame.
   function drawAimRect(e) {
-    const half = e.r * 0.85, p = e.st / CFG.aimTime, L = Math.hypot(G.W, G.H);
+    const half = e.r * 0.85, p = e.st / CFG.aimTime, L = Math.hypot(G.W, G.H), pal = WH.pal(e.blue);
     ctx.save();
     ctx.globalAlpha *= 0.4 + 0.6 * p;
-    ctx.strokeStyle = COL.red; ctx.lineWidth = 2;
+    ctx.strokeStyle = pal.glow; ctx.lineWidth = 2;
     ctx.setLineDash([12, 9]); ctx.lineDashOffset = -G.t * 40;
     ctx.strokeRect(half, -half, L, half * 2);
     ctx.restore();
   }
 
   function drawFrontGlow(e) {
-    const half = e.r * 0.85, p = e.state === 'aim' ? e.st / CFG.aimTime : 1;
+    const half = e.r * 0.85, p = e.state === 'aim' ? e.st / CFG.aimTime : 1, pal = WH.pal(e.blue);
     ctx.save();
-    ctx.shadowColor = COL.red; ctx.shadowBlur = G.S * (0.6 + 1.4 * p);
-    ctx.strokeStyle = '#ff5a62'; ctx.lineWidth = 2 + 4 * p;
+    ctx.shadowColor = pal.glow; ctx.shadowBlur = G.S * (0.6 + 1.4 * p);
+    ctx.strokeStyle = pal.glow; ctx.lineWidth = 2 + 4 * p;
     ctx.beginPath(); ctx.moveTo(half, -half); ctx.lineTo(half, half); ctx.stroke(); ctx.stroke();
     ctx.restore();
   }
@@ -1715,20 +2547,24 @@
   function drawBeam(e) {
     if (e.state !== 'fire') return;
     const half = e.r * 0.85, sw = half * 2, L = Math.hypot(G.W, G.H);
+    const len = Math.max(0, Math.min(L, e.beamLen == null ? L : e.beamLen));
     const k = e.st / CFG.beamTime, fade = k > 0.85 ? (1 - k) / 0.15 : 1;
+    const pal = WH.pal(e.blue);
     ctx.save();
     ctx.translate(e.x, e.y); ctx.rotate(e.ang);
     ctx.globalAlpha = Math.max(0, fade) * (0.88 + 0.12 * Math.sin(e.st * 70));
-    ctx.shadowColor = COL.red; ctx.shadowBlur = G.S * 1.6;
-    ctx.fillStyle = 'rgba(255,59,68,0.85)';
-    ctx.fillRect(half, -sw / 2, L, sw);
+    ctx.shadowColor = pal.glow; ctx.shadowBlur = G.S * 1.6;
+    ctx.globalAlpha *= 0.55;
+    ctx.fillStyle = pal.glow;
+    if (len > 0) ctx.fillRect(half, -sw / 2, len, sw);
+    ctx.globalAlpha /= 0.55;
     ctx.shadowBlur = 0;
-    ctx.fillStyle = 'rgba(255,225,225,0.92)';
-    ctx.fillRect(half, -sw * 0.2, L, sw * 0.4);
+    ctx.fillStyle = e.blue ? '#dcecff' : 'rgba(255,225,225,0.92)';
+    if (len > 0) ctx.fillRect(half, -sw * 0.2, len, sw * 0.4);
     ctx.restore();
   }
 
-  WH.enemyTypes.beamer = {
+  WH.entityTypes.beamer = {
     hp: () => CFG.beamerHp,
     rotates: true,
 
@@ -1754,22 +2590,65 @@
         for (let i = 0; i < n; i++) {                              // glowing particles flow into the firing face
           const a = rand(S * 1.5, S * 5), side = rand(-1, 1) * sw * 0.8, l = 0.3;
           const sx = ox + dx * a - dy * side, sy = oy + dy * a + dx * side;
-          G.fx.push({ k: 'dot', x: sx, y: sy, vx: (ox - sx) / l, vy: (oy - sy) / l, l, l0: l, s: S * rand(0.07, 0.15), drag: 0 });
+          G.fx.push({ k: 'dot', x: sx, y: sy, vx: (ox - sx) / l, vy: (oy - sy) / l, l, l0: l, s: S * rand(0.07, 0.15), drag: 0, c: e.blue ? COL.arrow : undefined });
         }
         if (e.st >= CFG.aimTime) {
-          e.state = 'fire'; e.st = 0;
+          e.state = 'fire'; e.st = 0; e.beamLen = L; e.beamHit = false; e.beamHits = []; e.impactT = 0;
           e.rt = 0.12; e.rdx = -dx * (0.5 * sw) / 0.12; e.rdy = -dy * (0.5 * sw) / 0.12;   // recoil half its width
         }
       } else if (e.state === 'fire') {
         e.st += dt;
         const dx = Math.cos(e.ang), dy = Math.sin(e.ang);
-        const rx = P.x - (e.x + dx * half), ry = P.y - (e.y + dy * half);
-        const along = rx * dx + ry * dy, perp = -rx * dy + ry * dx;
-        if (along > -half && along < L && Math.abs(perp) < half + S * 0.3 && !P.dashActive && P.inv <= 0 && G.mode === 'play') {
-          WH.player.hurt();                                      // a hit destroys the beam
-          WH.fx.explode(P.x, P.y, 10, 8);
-          e.state = 'recover'; e.st = 0;
-        } else if (e.st >= CFG.beamTime) { e.state = 'recover'; e.st = 0; }
+        const fx = e.x + dx * half, fy = e.y + dy * half, pal = WH.pal(e.blue);
+        if (e.beamLen == null) e.beamLen = L;
+        if (!e.beamHits) e.beamHits = [];
+        // Re-scan opposing targets every frame: clip the beam at the first
+        // target it currently reaches, and extend back to full length if that
+        // target moves out of the beam or is destroyed.
+        let best = null, bestT = Infinity;
+        const consider = (a, rad, isPlayer) => {
+          const ax = a.x - fx, ay = a.y - fy;
+          const along = ax * dx + ay * dy, perp = -ax * dy + ay * dx;
+          const over = Math.max(0, Math.abs(perp) - half);
+          if (over >= rad || along + rad <= 0 || along - rad >= L) return;
+          const back = Math.sqrt(Math.max(0, rad * rad - over * over));
+          const t = Math.max(0, along - back);
+          if (t < bestT) { bestT = t; best = { target: a, isPlayer: !!isPlayer }; }
+        };
+        if (e.blue) {
+          for (const o of G.entities) if (!o.blue && o.hp > 0) consider(o, o.r, false);
+        } else {
+          const playerHit = e.beamHits.indexOf(P) !== -1;
+          if (P.hp > 0 && G.mode === 'play' && (playerHit || (!P.dashActive && P.inv <= 0))) {
+            consider(P, S * 0.3 * WH.player.sizeMult(), true);
+          }
+          for (const a of G.entities) if (a.blue && a.hp > 0) consider(a, a.r, false);
+        }
+        if (best) {
+          e.beamLen = Math.min(L, bestT);
+          e.beamX = fx + dx * e.beamLen; e.beamY = fy + dy * e.beamLen;
+          if (e.beamHits.indexOf(best.target) === -1) {
+            e.beamHits.push(best.target);
+            e.beamHit = true;
+            if (best.isPlayer) WH.player.hurt('beam', e);
+            else if (e.blue) WH.entity.hurtRed(best.target, e.dmgMult);
+            else WH.entity.hurtBlue(best.target);
+            WH.fx.beamImpact(e.beamX, e.beamY, dx, dy, pal.glow);
+            e.impactT = 0.06;
+          } else {
+            // Sustained contact: keep throwing square sparks and small light pulses.
+            e.impactT = (e.impactT || 0) - dt;
+            if (e.impactT <= 0) {
+              e.impactT = 0.045;
+              WH.fx.beamSpark(e.beamX, e.beamY, dx, dy, pal.glow);
+              if (Math.random() < 0.25) WH.fx.beamGlow(e.beamX, e.beamY, pal.glow, 0.55);
+            }
+          }
+        } else {
+          e.beamLen = L;
+          e.impactT = 0;
+        }
+        if (e.st >= CFG.beamTime) { e.state = 'recover'; e.st = 0; }
       } else {
         e.st += dt;
         if (e.st >= CFG.beamerRecover) { e.state = 'chase'; e.dcd = rand(CFG.beamerCdRange[0], CFG.beamerCdRange[1]) * (1 - 0.3 * k); }
@@ -1778,12 +2657,12 @@
 
     draw(e) {
       if (e.state === 'aim') drawAimRect(e);
-      WH.enemy.drawShape(e, beamerPath, false);
+      WH.entity.drawShape(e, beamerPath, false);
       if (e.state === 'aim' || e.state === 'fire') drawFrontGlow(e);
     },
 
     drawPending(p) {
-      WH.enemy.drawPendingOutline(p, true, beamerPath);
+      WH.entity.drawPendingOutline(p, true, beamerPath);
     },
 
     drawBeam
@@ -1791,10 +2670,12 @@
 })();
 
 /* ===== src/systems/difficulty.js ===== */
-/* difficulty.js — owns ramp(), window target count, enemy cap/room and the
- * scaling multipliers derived from ramp.
- * Reads: WH.G { t, enemies, pending }, WH.CFG, WH.util.
- * Exposes: WH.difficulty { ramp, target, enemyCap, enemyRoom, hpScale, speedScale, cooldownScale }.
+/* difficulty.js — owns ramp(), window target count, regular red-entity cap/room
+ * with hysteresis (latch at cap, release below 60% of cap) excluding bosses,
+ * minibosses, summons and blue entities, and the scaling multipliers from ramp.
+ * Reads: WH.G { t, entities, pending, capHeld }, WH.CFG, WH.util, WH.entityTypes.
+ * Exposes: WH.difficulty { ramp, target, redCap, redRoom, isRegular,
+ *          eligibleCount, updateCap, hpScale, speedScale, cooldownScale }.
  */
 (function () {
   'use strict';
@@ -1809,7 +2690,7 @@
   }
 
   // Target maximum number of normal windows: starts high and ramps down
-  // (wobbles 6-8 once fully ramped). Red enemy windows are extra and excluded.
+  // (wobbles 6-8 once fully ramped). Red windows are extra and excluded.
   function target() {
     const k = ramp();
     let n = lerp(CFG.startTarget, CFG.endTarget, k);
@@ -1817,15 +2698,42 @@
     return Math.max(6, Math.round(n));
   }
 
-  function enemyCap() {
+  function redCap() {
     return Math.round(lerp(CFG.capStart, CFG.capEnd, ramp()));
   }
 
-  function enemyRoom() {
-    return enemyCap() - G.enemies.length - G.pending.length;
+  // Regular red entities count toward the cap / hysteresis. Bosses,
+  // minibosses (Gunner), flagged summon types and blue entities are excluded.
+  function isRegular(e) {
+    if (!e || e.blue) return false;
+    if (e.excludeCap) return false;
+    const def = WH.entityTypes && WH.entityTypes[e.type];
+    return !(def && (def.excludeCap || def.boss || def.miniboss || def.summon));
   }
 
-  // Shared enemy scaling: HP, movement speed and fire/charge cooldown factors.
+  function eligibleCount() {
+    let n = 0;
+    for (const e of G.entities) if (e.hp > 0 && isRegular(e)) n++;
+    for (const p of G.pending) if (isRegular(p)) n++;
+    return n;
+  }
+
+  // Hysteresis latch: reached at the cap, released only once the eligible
+  // count falls below capReleaseFrac (60%) of the current cap.
+  function updateCap() {
+    const cap = redCap(), n = eligibleCount();
+    if (G.capHeld) { if (n < cap * CFG.capReleaseFrac) G.capHeld = false; }
+    else if (n >= cap) G.capHeld = true;
+    return G.capHeld;
+  }
+
+  function redRoom() {
+    updateCap();
+    if (G.capHeld) return 0;
+    return Math.max(0, redCap() - eligibleCount());
+  }
+
+  // Shared red-entity scaling: HP, movement speed and fire/charge cooldown factors (overridden to 1 for blue entities in entity.js).
   function hpScale(k) {
     return 1 + CFG.hpGain * k;
   }
@@ -1838,15 +2746,15 @@
     return 1 - CFG.shootGain * k;
   }
 
-  WH.difficulty = { ramp, target, enemyCap, enemyRoom, hpScale, speedScale, cooldownScale };
+  WH.difficulty = { ramp, target, redCap, redRoom, isRegular, eligibleCount, updateCap, hpScale, speedScale, cooldownScale };
 })();
 
 /* ===== src/systems/spawner.js ===== */
-/* spawner.js — owns enemy type picking, screen-edge pending spawns, the edge
- * spawn timer, the 2-minute Gunner miniboss timer and pending -> live enemy
+/* spawner.js — owns red entity type picking, screen-edge pending spawns, the edge
+ * spawn timer, the 2-minute Gunner miniboss timer and pending -> live entity
  * conversion.
- * Reads: WH.G { enemies, pending, t, edgeT, gunnerT, W, H, S, P }, WH.CFG,
- *        WH.util, WH.difficulty.enemyRoom, WH.enemy.makeEnemy.
+ * Reads: WH.G { entities, pending, t, edgeT, gunnerT, W, H, S, P }, WH.CFG,
+ *        WH.util, WH.difficulty.redRoom, WH.entity.makeEntity.
  * Exposes: WH.spawner { pickType, edgeSpawn, spawnGunner, update }.
  */
 (function () {
@@ -1864,7 +2772,7 @@
     if (lvl <= 1) return 'crawler';
     let r = Math.random();
     if (lvl >= 4) {
-      const beamers = G.enemies.filter(e => e.type === 'beamer').length +
+      const beamers = G.entities.filter(e => e.type === 'beamer').length +
         G.pending.filter(p => p.type === 'beamer').length;
       if (beamers < CFG.beamerMax) {
         if (r < CFG.spawnBeamerChance) return 'beamer';
@@ -1885,11 +2793,11 @@
     return r < CFG.spawnDasherChance ? 'dasher' : 'crawler';
   }
 
-  // Add a pending enemy at a random screen edge, at least 10 S from the player.
+  // Add a pending red entity at a random screen edge, at least 10 S from the player.
   function edgeSpawn() {
-    if (WH.difficulty.enemyRoom() < 1) return;
+    if (WH.difficulty.redRoom() < 1) return;
     const S = G.S, P = G.P;
-    const r = S * CFG.enemyScale, m = r * 1.6;
+    const r = S * CFG.entityScale, m = r * 1.6;
     let x = 0, y = 0;
     for (let i = 0; i < 10; i++) {
       const side = (Math.random() * 4) | 0;
@@ -1903,7 +2811,7 @@
   }
 
   // Miniboss spawn: near the map center with a small jitter, telegraphed like
-  // an edge spawn. It ignores the regular enemy cap.
+  // an edge spawn. It ignores the regular red-entity cap.
   function spawnGunner() {
     const S = G.S, j = CFG.gunnerSpawnJitter * S;
     G.pending.push({
@@ -1912,15 +2820,15 @@
     });
   }
 
-  // Per-frame enemy spawn step: edge timer, miniboss timer, pending age,
-  // pending -> enemies.
+  // Per-frame spawn step: edge timer, miniboss timer, pending age,
+  // pending -> live red entities.
   function update(dt, k) {
     G.edgeT -= dt;
     if (G.edgeT <= 0) { edgeSpawn(); G.edgeT = lerp(CFG.edgeStart, CFG.edgeEnd, k) * rand(0.8, 1.2); }
     G.gunnerT -= dt;
     if (G.gunnerT <= 0) { spawnGunner(); G.gunnerT += CFG.gunnerEvery; }
     for (const p of G.pending) p.t += dt;
-    for (const p of G.pending) if (p.t >= p.dur) G.enemies.push(WH.enemy.makeEnemy(p.type, p.x, p.y));
+    for (const p of G.pending) if (p.t >= p.dur) G.entities.push(WH.entity.makeEntity(p.type, p.x, p.y));
     G.pending = G.pending.filter(p => p.t < p.dur);
   }
 
@@ -1928,18 +2836,21 @@
 })();
 
 /* ===== src/systems/xp.js ===== */
-/* xp.js — owns XP/level progression, the upgrade pool (data entries), the
- * level-up queue, random card options, picking and overlay DOM rendering.
- * Reads: WH.G { xp, need, lvl, picks, mode, options, U, wins, P }, WH.CFG,
- *        WH.util.shuffle, WH.dom { lv, lvCards, stage }, WH.hud.setHint.
- * Exposes: WH.xp { UPGRADES, addXp, openLevelUp, choose, hideOverlay }.
+/* xp.js — owns XP/level progression (fixed per-type red-entity XP drops scaled
+ * 1x -> 2x over 2 minutes), the upgrade pool (data entries, including
+ * Shifter-only Necromancer, Commander, and Knight upgrades), the level-up
+ * queue, random card options, picking and overlay DOM rendering.
+ * Reads: WH.G { xp, need, lvl, picks, mode, options, U, wins, P, t }, WH.CFG,
+ *        WH.util.shuffle/lerp, WH.dom { lv, lvCards, stage }, WH.hud.setHint.
+ * Exposes: WH.xp { UPGRADES, addXp, dropFor, timeScale, gainFor, openLevelUp,
+ *          choose, hideOverlay }.
  */
 (function () {
   'use strict';
   const WH = window.WH;
   const CFG = WH.CFG;
   const G = WH.G;
-  const { shuffle } = WH.util;
+  const { shuffle, lerp } = WH.util;
   const dom = WH.dom;
 
   const UPGRADES = [
@@ -1951,26 +2862,82 @@
     { id: 'life',  name: 'Sturdy windows',  desc: '+25% gray-window lifetime',
       apply() { G.U.life *= 1.25; for (const w of G.wins) if (w.phase !== 'blink') w.liveDur *= 1.25; } },
     { id: 'hp',    name: 'Extra health',    desc: '+2 max HP and heal 1',
-      apply() { G.P.maxHp += 2; G.P.hp = Math.min(G.P.maxHp, G.P.hp + 1); } },
-    { id: 'dashAtk', name: 'Dash strike',   desc: 'Dashing through enemies deals 1 damage (stacks +1)',
+      apply() {
+        G.P.maxHp += 2;
+        const before = G.P.hp;
+        G.P.hp = Math.min(G.P.maxHp, G.P.hp + 1);
+        if (G.P.hp > before) WH.fx.plusBurst(G.P.x, G.P.y, WH.COL.arrow);
+      } },
+    { id: 'dashAtk', name: 'Dash strike',   desc: 'Dashing through red entities deals damage and knocks them back (stacks stronger)',
       apply() { G.U.dashAtk = (G.U.dashAtk || 0) + 1; } },
-    { id: 'dashKb', name: 'Dash knockback', desc: 'Dashing contact knocks enemies back (stacks stronger)',
-      apply() { G.U.dashKb = (G.U.dashKb || 0) + 1; } },
-    { id: 'slow',  name: 'Slowing rounds',  desc: 'Bullets slow enemies by 30% for 2.5s (stacks stronger)',
+    { id: 'slow',  name: 'Slowing rounds',  desc: 'Bullets slow red entities by 30% for 2.5s (stacks stronger)',
       apply() { G.U.slow = (G.U.slow || 0) + 1; } },
     { id: 'regen', name: 'Regeneration',    desc: 'Heal 1 HP every 8s (stacks shorten interval)',
-      apply() { G.U.regen = (G.U.regen || 0) + 1; if (G.P) G.P.regenT = WH.player.regenInterval(); } }
+      apply() { G.U.regen = (G.U.regen || 0) + 1; if (G.P) G.P.regenT = WH.player.regenInterval(); } },
+    // Speedrunner-only upgrade: Extra Dash windows become more common.
+    { id: 'extraDashRate', only: 'speedrunner', name: 'Momentum windows', desc: 'Extra Dash windows are 50% more common per stack',
+      apply() { G.U.extraDashRate = (G.U.extraDashRate || 0) + 1; } },
+    // Necromancer-only upgrades: raised-ally health, speed/damage, lifetime.
+    { id: 'allyHp', only: 'necromancer', name: 'Reinforced dead', desc: '+25% health for raised blue allies',
+      apply() {
+        const step = CFG.shifters.necroAllyHpStep;
+        G.U.allyHp = (G.U.allyHp || 0) + 1;
+        const f = (1 + step * G.U.allyHp) / (1 + step * (G.U.allyHp - 1));
+        for (const e of G.entities) if (e.blue && e.necroAlly && e.hp > 0) {
+          const max = e.hpMax == null ? e.hp : e.hpMax;
+          e.hpMax = max * f; e.hp *= f;
+        }
+      } },
+    { id: 'allyHaste', only: 'necromancer', name: 'Necrotic haste', desc: '+15% raised-ally speed and damage',
+      apply() {
+        const step = CFG.shifters.necroAllyHasteStep;
+        G.U.allyHaste = (G.U.allyHaste || 0) + 1;
+        const f = (1 + step * G.U.allyHaste) / (1 + step * (G.U.allyHaste - 1));
+        for (const e of G.entities) if (e.blue && e.necroAlly && e.hp > 0) {
+          e.speedMult = (e.speedMult == null ? 1 : e.speedMult) * f;
+          e.dmgMult = (e.dmgMult == null ? 1 : e.dmgMult) * f;
+        }
+      } },
+    { id: 'necroLife', only: 'necromancer', name: 'Lingering undeath', desc: '+0.3s lifetime for raised blue allies',
+      apply() { G.U.necroLife = (G.U.necroLife || 0) + 1; } },
+    // Commander-only upgrades: reinforcement count and type quality.
+    { id: 'allyCount', only: 'commander', name: 'Reinforcement count', desc: '+1 reinforcement per Reinforcements window',
+      apply() { G.U.allyCount = (G.U.allyCount || 0) + 1; } },
+    { id: 'allyTier', only: 'commander', name: 'Elite reinforcements', desc: 'Improves reinforcement types (shooters most common, beamers rarest)',
+      apply() { G.U.allyTier = (G.U.allyTier || 0) + 1; } },
+    // Knight-only upgrade: larger AoE pulse (matches the reticle radius).
+    { id: 'knightSize', only: 'knight', name: 'Expanded impact', desc: '+25% Knight attack size',
+      apply() { G.U.knightSize = (G.U.knightSize || 0) + 1; } }
   ];
 
-  function addXp() {
-    G.xp++;
-    while (G.xp >= G.need) { G.xp -= G.need; G.lvl++; G.need += CFG.killsPerLevel; G.picks++; }
+  // Fixed base XP per red entity type (rarer = larger), reduced 10% overall
+  // (xpDropMult), then multiplied by a global 1x -> 2x time scale over
+  // CFG.xpScaleSeconds (2 minutes).
+  function dropFor(type) {
+    const mult = CFG.xpDropMult == null ? 1 : CFG.xpDropMult;
+    return ((CFG.xpDrop && CFG.xpDrop[type]) || 1) * mult;
+  }
+
+  function timeScale() {
+    return lerp(1, 2, Math.min(1, G.t / CFG.xpScaleSeconds));
+  }
+
+  function gainFor(type) {
+    return dropFor(type) * timeScale();
+  }
+
+  function addXp(amount) {
+    const mult = WH.shifters.current().xpMult || 1;
+    G.xp += (amount || 0) * mult;
+    while (G.xp >= G.need) { G.xp -= G.need; G.lvl++; G.need += CFG.xpPerLevel; G.picks++; }
     if (G.picks > 0 && G.mode === 'play') openLevelUp();
   }
 
   function openLevelUp() {
     G.mode = 'levelup';
-    G.options = shuffle(UPGRADES.slice()).slice(0, CFG.upgradeChoices);
+    const shifterId = WH.shifters.current().id;
+    const pool = UPGRADES.filter(u => !u.only || u.only === shifterId);
+    G.options = shuffle(pool.slice()).slice(0, CFG.upgradeChoices);
     dom.lvCards.innerHTML = G.options.map((u, i) =>
       '<button class="card" data-i="' + i + '"><div class="k">' + (i + 1) + '</div><div class="nm">' + u.name +
       '</div><div class="ds">' + u.desc + '</div>' +
@@ -1993,14 +2960,20 @@
     dom.lv.hidden = true;
   }
 
-  WH.xp = { UPGRADES, addXp, openLevelUp, choose, hideOverlay };
+  WH.xp = { UPGRADES, addXp, dropFor, timeScale, gainFor, openLevelUp, choose, hideOverlay };
 })();
 
 /* ===== src/systems/fx.js ===== */
-/* fx.js — owns particles, radial flashes, afterimage spacing (emitGhosts),
- * screen-shake decay and the drawing of ghosts/particles/flashes.
+/* fx.js — owns particles, radial flashes, square beam-impact sparks and light
+ * bursts, afterimage spacing (emitGhosts), screen-shake decay and the drawing
+ * of ghosts/particles/flashes.
  * Reads: WH.G { fx, ghosts, shake, t }, WH.CFG, WH.util, WH.COL, WH.dom.ctx.
- * Exposes: WH.fx { explode, flash, plusBurst, emitGhosts, setShake, update, drawGhosts, draw }.
+ * Exposes: WH.fx { explode, flash, ring, plusBurst, bulletExpire, beamSpark,
+ *          beamGlow, beamImpact, emitGhosts, setShake, update, drawGhosts, draw }.
+ * plusBurst draws one fully solid non-glowing plus particle with a white center
+ * and colored outline in the healed entity's color, sized 0.26-0.65 Units;
+ * bulletExpire emits four larger, 25%-further-separated, non-glowing fading
+ * white/blue-outlined particles; blue dasher ghosts use the blue palette.
  */
 (function () {
   'use strict';
@@ -2025,17 +2998,68 @@
     G.fx.push({ k: 'flash', x, y, l: life, l0: life });
   }
 
-  // Burst of green plus-sign particles (regen heal feedback).
-  function plusBurst(x, y) {
-    const S = G.S;
-    for (let i = 0; i < 14; i++) {
+  // Expanding circular shockwave ring for AoE attacks.
+  function ring(x, y, radius, color, life) {
+    const l = life || 0.24;
+    G.fx.push({ k: 'ring', x, y, r: radius, c: color, l, l0: l });
+  }
+
+  // One fully solid plus-sign particle per heal (no glow, no fade): white
+  // center, colored outline matching the healed entity, sized 0.26-0.65 Units.
+  function plusBurst(x, y, color) {
+    const S = G.S, unit = WH.util.unit();
+    const c = color || COL.arrow;
+    const lo = CFG.healPlusMin == null ? 0.26 : CFG.healPlusMin;
+    const hi = CFG.healPlusMax == null ? 0.65 : CFG.healPlusMax;
+    const count = CFG.healPlusCount == null ? 1 : CFG.healPlusCount;
+    for (let i = 0; i < count; i++) {
       const a = Math.random() * TAU, sp = rand(0.7, 2.2) * S;
       const l = rand(0.5, 0.9);
       G.fx.push({
         k: 'plus', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-        l, l0: l, s: rand(0.12, 0.22) * S, drag: 2.0, c: COL.heal
+        l, l0: l, s: rand(lo, hi) * unit, drag: 2.0, c
       });
     }
+  }
+
+  // Small non-glowing, white-filled, blue-outlined particles that fade when a
+  // bullet expires: 50% larger than before, with outward speed +25% so they
+  // separate 25% further apart.
+  function bulletExpire(x, y) {
+    const S = G.S;
+    for (let i = 0; i < 4; i++) {
+      const a = Math.random() * TAU, sp = rand(0.2, 0.7) * S * 1.25;
+      const l = rand(0.22, 0.42);
+      G.fx.push({
+        k: 'mini', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        l, l0: l, s: rand(0.035, 0.065) * S * 1.5, drag: 2.4
+      });
+    }
+  }
+
+  // One square spark thrown out from a beam contact point toward the beam
+  // direction; used for the initial impact and the sustained beam hit.
+  function beamSpark(x, y, dx, dy, color) {
+    const S = G.S, a = Math.random() * TAU, sp = rand(1.2, 6) * S, l = rand(0.25, 0.6);
+    const flow = Math.random() < 0.45 ? -1 : 1;
+    G.fx.push({
+      k: 'sq', x, y,
+      vx: (Math.cos(a) + dx * flow * 0.8) * sp,
+      vy: (Math.sin(a) + dy * flow * 0.8) * sp,
+      l, l0: l, s: rand(0.07, 0.17) * S, drag: 2.6, c: color
+    });
+  }
+
+  // Short additive radial light burst at a beam contact point.
+  function beamGlow(x, y, color, scale) {
+    const l = 0.2;
+    G.fx.push({ k: 'burst', x, y, l, l0: l, s: G.S * 1.7 * (scale || 1), c: color });
+  }
+
+  // Initial beam impact: a burst of square sparks plus a bright light pulse.
+  function beamImpact(x, y, dx, dy, color) {
+    for (let i = 0; i < 14; i++) beamSpark(x, y, dx, dy, color);
+    beamGlow(x, y, color, 1.15);
   }
 
   // Drops a fixed-spacing echo along a movement segment, instead of a continuous smear.
@@ -2054,7 +3078,7 @@
     G.shake = Math.max(0, G.shake - dt);
     for (const p of G.fx) {
       p.l -= dt;
-      if (p.k === 'dot' || p.k === 'plus') {
+      if (p.k === 'dot' || p.k === 'plus' || p.k === 'sq' || p.k === 'mini') {
         p.x += p.vx * dt; p.y += p.vy * dt;
         const f = Math.max(0, 1 - p.drag * dt); p.vx *= f; p.vy *= f;
       }
@@ -2066,42 +3090,104 @@
 
   function drawGhosts() {
     const S = G.S;
-    for (const g of G.ghosts) {
+    const place = (WH.game && WH.game.withSpiral) || ((x, y, fn) => fn());
+    for (const g of G.ghosts) place(g.x, g.y, () => {
       const k = g.l / g.l0;
       if (g.k === 'p') {
-        const pr = S * CFG.playerR * (0.85 + 0.15 * k);
+        const pr = (WH.player && WH.player.radius ? WH.player.radius() : S * CFG.playerR) * (0.85 + 0.15 * k);
         ctx.save();
         ctx.globalAlpha = 0.5 * k; ctx.fillStyle = COL.arrow;
         ctx.beginPath(); ctx.arc(g.x, g.y, pr, 0, TAU); ctx.fill();
         ctx.restore();
-        continue;
+        return;
       }
       ctx.save();
       ctx.translate(g.x, g.y); ctx.rotate(g.a);
       ctx.globalAlpha = 0.5 * k;
-      const r = S * CFG.enemyScale * (0.85 + 0.15 * k);
+      const r = S * CFG.entityScale * (0.85 + 0.15 * k);
+      const pal = WH.pal(g.blue);
       ctx.beginPath();
       ctx.moveTo(r * 1.1, 0); ctx.lineTo(-r * 0.65, -r * 0.95); ctx.lineTo(-r * 0.65, r * 0.95); ctx.closePath();
-      ctx.fillStyle = COL.red; ctx.fill();
+      ctx.fillStyle = pal.body; ctx.fill();
       ctx.restore();
-    }
+    });
   }
 
   // Dots and radial flashes; caller enables additive blending.
   function draw() {
     const S = G.S;
-    for (const p of G.fx) {
+    const place = (WH.game && WH.game.withSpiral) || ((x, y, fn) => fn());
+    for (const p of G.fx) place(p.x, p.y, () => {
       const k = p.l / p.l0;
       if (p.k === 'dot') {
         ctx.globalAlpha = k;
         ctx.fillStyle = p.c || COL.red;
         ctx.beginPath(); ctx.arc(p.x, p.y, p.s * (0.4 + 0.6 * k), 0, TAU); ctx.fill();
       } else if (p.k === 'plus') {
-        const sz = p.s * (0.4 + 0.6 * k), arm = sz * 0.32;
+        const sz = p.s, arm = sz * 0.32, h = sz / 2, t = arm / 2;
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';      // fully solid, not additive/glowing
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = p.c || COL.arrow;
+        ctx.lineWidth = Math.max(1, sz * 0.12);
+        ctx.beginPath();
+        ctx.moveTo(p.x - t, p.y - h);
+        ctx.lineTo(p.x + t, p.y - h);
+        ctx.lineTo(p.x + t, p.y - t);
+        ctx.lineTo(p.x + h, p.y - t);
+        ctx.lineTo(p.x + h, p.y + t);
+        ctx.lineTo(p.x + t, p.y + t);
+        ctx.lineTo(p.x + t, p.y + h);
+        ctx.lineTo(p.x - t, p.y + h);
+        ctx.lineTo(p.x - t, p.y + t);
+        ctx.lineTo(p.x - h, p.y + t);
+        ctx.lineTo(p.x - h, p.y - t);
+        ctx.lineTo(p.x - t, p.y - t);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      } else if (p.k === 'mini') {
+        const sz = p.s * (0.55 + 0.45 * k);
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';      // plain solid particles, no additive glow
         ctx.globalAlpha = k;
-        ctx.fillStyle = p.c || COL.heal;
-        ctx.fillRect(p.x - sz / 2, p.y - arm / 2, sz, arm);
-        ctx.fillRect(p.x - arm / 2, p.y - sz / 2, arm, sz);
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = COL.arrow;
+        ctx.lineWidth = Math.max(1, S * 0.035 * 1.5);
+        ctx.beginPath(); ctx.arc(p.x, p.y, sz, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      } else if (p.k === 'sq') {
+        const sz = p.s * (0.45 + 0.55 * k);
+        ctx.save();
+        ctx.globalAlpha = k;
+        ctx.fillStyle = p.c || COL.red;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(Math.atan2(p.vy, p.vx));
+        ctx.fillRect(-sz / 2, -sz / 2, sz, sz);
+        ctx.restore();
+      } else if (p.k === 'ring') {
+        const grow = 0.82 + 0.18 * (1 - k);
+        ctx.save();
+        ctx.globalAlpha = k * 0.85;
+        ctx.strokeStyle = p.c || COL.accent;
+        ctx.lineWidth = Math.max(2, S * 0.18);
+        ctx.shadowColor = p.c || COL.accent; ctx.shadowBlur = S * 0.8;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r * grow, 0, TAU); ctx.stroke();
+        ctx.restore();
+      } else if (p.k === 'burst') {
+        const R = p.s * (1.7 - 0.7 * k);
+        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, R);
+        g.addColorStop(0, 'rgba(255,255,255,' + (0.95 * k).toFixed(3) + ')');
+        g.addColorStop(0.35, p.c || COL.arrow);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.globalAlpha = k;
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.fill();
+        ctx.globalAlpha = 1;
       } else {
         const R = S * 3.2 * (1.2 - 0.5 * k);
         const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, R);
@@ -2111,18 +3197,18 @@
         ctx.fillStyle = g;
         ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.fill();
       }
-    }
+    });
     ctx.globalAlpha = 1;
   }
 
-  WH.fx = { explode, flash, plusBurst, emitGhosts, setShake, update, drawGhosts, draw };
+  WH.fx = { explode, flash, ring, plusBurst, bulletExpire, beamSpark, beamGlow, beamImpact, emitGhosts, setShake, update, drawGhosts, draw };
 })();
 
 /* ===== src/systems/hud.js ===== */
-/* hud.js — owns the DOM HUD (time, HP, kills, windows, stranded), the golden
- * XP bar/Lvl label and the hint line.
+/* hud.js — owns the DOM HUD (time, HP, kills, windows, eligible red-entity
+ * count / red-entity cap, stranded), the golden XP bar/Lvl label and the hint line.
  * Reads: WH.G { t, wins, stranded, P, kills, lvl, xp, need, mode }, WH.CFG,
- *        WH.difficulty.target(), WH.dom.
+ *        WH.difficulty.target(), eligibleCount(), redCap(), WH.dom.
  * Exposes: WH.hud { update, setHint, fmt, state }.
  */
 (function () {
@@ -2140,24 +3226,29 @@
   function update() {
     const a = fmt(G.t), b = G.wins.length + ' / ' + WH.difficulty.target(), c = G.stranded.toFixed(1) + 's';
     const hp = G.P ? G.P.hp + '/' + G.P.maxHp : '';
-    const key = [a, b, c, hp, G.kills, G.lvl, G.xp, G.need].join('|');
+    const cap = WH.difficulty.eligibleCount() + ' / ' + WH.difficulty.redCap();
+    const shifter = WH.shifters.current().name;
+    const key = [a, b, c, hp, G.kills, G.lvl, G.xp, G.need, cap, shifter].join('|');
     if (key === state.lastHud) return;
     state.lastHud = key;
     dom.hTime.textContent = a; dom.hWin.textContent = b; dom.hStr.textContent = c;
-    dom.hHp.textContent = hp; dom.hKills.textContent = G.kills;
+    dom.hHp.textContent = hp; dom.hKills.textContent = G.kills; dom.hCap.textContent = cap;
+    if (dom.hShifter) dom.hShifter.textContent = shifter;
     dom.xpLab.textContent = 'Lvl ' + G.lvl;
     dom.xpFill.style.width = (G.xp / G.need * 100) + '%';
   }
 
   function setHint() {
-    dom.hint.hidden = G.mode === 'levelup';
+    dom.hint.hidden = G.mode === 'levelup' || G.mode === 'select';
     if (G.mode === 'ready') {
-      dom.hint.className = 'hint ready'; dom.hint.textContent = 'Click or press any key to start';
+      dom.hint.className = 'hint ready';
+      dom.hint.textContent = WH.shifters.current().name + ' selected - click or press any key to start (R to change Shifter)';
     } else if (G.mode === 'over') {
       dom.hint.className = 'hint over';
-      dom.hint.textContent = 'Down at Lvl ' + G.lvl + ' · survived ' + fmt(G.t) + ' · ' + G.kills + ' kills · press R to restart';
-    } else {
-      dom.hint.className = 'hint'; dom.hint.textContent = 'WASD move · Space dash · Mouse aims, auto-fire · R restart';
+      dom.hint.textContent = 'Down at Lvl ' + G.lvl + ' · survived ' + fmt(G.t) + ' · ' + G.kills + ' kills · press R to choose a Shifter';
+    } else if (G.mode === 'play') {
+      dom.hint.className = 'hint';
+      dom.hint.textContent = 'WASD move · Space dash · Mouse aims, auto-fire · R change Shifter';
     }
   }
 
@@ -2165,10 +3256,12 @@
 })();
 
 /* ===== src/game.js ===== */
-/* game.js — owns reset(), the per-frame update order, mode handling, canvas
- * resize/rescaling, the main rAF loop and boot order.
+/* game.js — owns reset(), the per-frame update order, mode handling (select
+ * expand/shrink and death pause/spiral collapse), canvas resize/rescaling,
+ * the main rAF loop and boot order.
  * Reads: WH.G, WH.CFG, WH.dom, WH.COL, all system/entity modules.
- * Exposes: WH.game { reset, update, draw, resize } and starts the loop on load.
+ * Exposes: WH.game { reset, update, draw, resize, select, toSelect, deathPlace,
+ * withSpiral } and starts the loop on load.
  */
 (function () {
   'use strict';
@@ -2178,13 +3271,19 @@
   const dom = WH.dom;
   const ctx = dom.ctx;
   const COL = WH.COL;
-  const { rand, shuffle } = WH.util;
+  const { rand, shuffle, TAU } = WH.util;
 
   function reset() {
-    G.wins = []; G.ghosts = []; G.enemies = []; G.pending = []; G.pshots = []; G.eshots = []; G.fx = []; G.traps = [];
+    G.wins = []; G.ghosts = []; G.entities = []; G.pending = []; G.blueShots = []; G.redShots = []; G.fx = [];
     G.t = 0; G.stranded = 0; G.kills = 0; G.spawnT = 1.5; G.edgeT = 1.5; G.gunnerT = CFG.gunnerEvery; G.lastBlink = -9; G.dashBuf = 0;
-    G.lvl = 1; G.xp = 0; G.need = CFG.firstLevelKills; G.picks = 0; G.options = []; G.shake = 0;
-    G.U = { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, dashKb: 0, slow: 0, regen: 0, n: {} };
+    G.capHeld = false; G.deathT = 0;
+    G.lvl = 1; G.xp = 0; G.need = CFG.xpFirstLevel; G.picks = 0; G.options = []; G.shake = 0;
+    G.U = { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, slow: 0, regen: 0, extraDashRate: 0, allyHp: 0, allyHaste: 0, necroLife: 0, allyCount: 0, allyTier: 0, knightSize: 0, n: {} };
+    const sh = WH.shifters.current();
+    if (sh.startingUpgrades) {
+      for (const k of Object.keys(sh.startingUpgrades)) G.U[k] = sh.startingUpgrades[k];
+      for (const k of Object.keys(sh.startingUpgrades)) G.U.n[k] = sh.startingUpgrades[k];
+    }
     WH.xp.hideOverlay();
     WH.player.reset();                                        // reset first so placement sees full health
     const cw = G.W / 3, ch = G.H / 3;
@@ -2198,39 +3297,102 @@
   }
 
   // Fixed order: time, window lifecycle, window refill/spawn timer, player
-  // (move, dash, aim, fire), enemy spawn timers, pending -> enemies, enemy
-  // updates, separation, player shots/collisions, enemy shots, fx.
+  // (move, dash, aim, fire), red spawn timers, pending -> red entities, entity
+  // updates, separation, blue shots/collisions, red shots, fx.
   function update(dt) {
     G.t += dt;
     const k = WH.difficulty.ramp();
+    WH.difficulty.updateCap();
     WH.windows.update(dt);
     WH.windows.updateSpawnTimer(dt, k);
     WH.player.update(dt);
+    if (G.mode === 'over') return;
     WH.spawner.update(dt, k);
-    for (const e of G.enemies) WH.enemy.updateEnemy(e, dt);
-    WH.enemy.separateEnemies();
-    WH.projectiles.updatePlayerShots(dt);
-    WH.projectiles.updateEnemyShots(dt);
+    for (const e of G.entities) {
+      WH.entity.updateEntity(e, dt);
+      if (G.mode === 'over') return;
+    }
+    WH.entity.commanderAura(dt);
+    WH.entity.separateEntities();
+    WH.projectiles.updateBlueShots(dt);
+    if (G.mode === 'over') return;
+    WH.projectiles.updateRedShots(dt);
+    if (G.mode === 'over') return;
+    G.entities = G.entities.filter(e => e.hp > 0);
     WH.fx.update(dt);
   }
 
+  // Death sequence: double-length pause, then every drawn element individually
+  // spirals toward the screen center (position-only spiral; shapes never
+  // rotate) while shrinking, then the selection screen expands in.
+  function deathPlace(x, y) {
+    if (G.mode !== 'over') return { x, y, scale: 1 };
+    const t = Math.max(0, (G.deathT || 0) - CFG.deathPause);
+    const k = Math.max(0, Math.min(1, t / CFG.deathCollapse));
+    if (k <= 0) return { x, y, scale: 1 };
+    const e = k * k * (3 - 2 * k);
+    const cx = G.W / 2, cy = G.H / 2;
+    const dx = x - cx, dy = y - cy;
+    const r0 = Math.hypot(dx, dy);
+    const a0 = Math.atan2(dy, dx);
+    // Deterministic per-element twist count: nearby elements spiral individually.
+    const raw = Math.sin((x + 12.3) * 0.0137 + (y + 4.7) * 0.0191) * 43758.5453;
+    const seed = raw - Math.floor(raw);
+    const turns = 1.35 + seed * 1.3;
+    const radius = r0 * (1 - e);
+    const ang = a0 + e * TAU * turns;
+    return {
+      x: cx + Math.cos(ang) * radius,
+      y: cy + Math.sin(ang) * radius,
+      scale: Math.max(0.0001, 1 - e)
+    };
+  }
+
+  function withSpiral(x, y, fn) {
+    if (G.mode !== 'over') { fn(); return; }
+    const p = deathPlace(x, y);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.scale(p.scale, p.scale);
+    ctx.translate(-x, -y);
+    fn();
+    ctx.restore();
+  }
+
+  function updateOver(dt) {
+    G.deathT = (G.deathT || 0) + dt;
+    if (G.deathT >= CFG.deathPause + CFG.deathCollapse) toSelect(true);
+  }
+
   // Draw order: windows (non-tele then tele), pending outlines, ghosts, beams,
-  // enemies, enemy shots, player shots, player, additive particles/flashes.
+  // entities, red shots, blue shots, player, additive particles/flashes.
   function draw() {
     ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, G.W, G.H);
+    if (G.mode === 'select') return;                                 // selection screen is a DOM gray window over black
     const amp = G.shake > 0 ? G.S * 0.5 * (G.shake / 0.3) : 0;         // screen shake after taking damage
     ctx.save();
-    ctx.translate((Math.random() - 0.5) * 2 * amp, (Math.random() - 0.5) * 2 * amp);
-    for (const w of G.wins) if (w.phase !== 'tele') WH.windows.draw(w);
-    for (const w of G.wins) if (w.phase === 'tele') WH.windows.draw(w);
+    if (G.mode !== 'over') {
+      ctx.translate((Math.random() - 0.5) * 2 * amp, (Math.random() - 0.5) * 2 * amp);
+    }
+    for (const w of G.wins) if (w.phase !== 'tele') {
+      const wx = w.x + w.w / 2, wy = w.y + w.h / 2;
+      withSpiral(wx, wy, () => WH.windows.draw(w));
+    }
+    for (const w of G.wins) if (w.phase === 'tele') {
+      const wx = w.x + w.w / 2, wy = w.y + w.h / 2;
+      withSpiral(wx, wy, () => WH.windows.draw(w));
+    }
     if (!G.P) { ctx.restore(); return; }
-    for (const p of G.pending) WH.enemy.drawPending(p);
+    for (const p of G.pending) withSpiral(p.x, p.y, () => WH.entity.drawPending(p));
     WH.fx.drawGhosts();
-    for (const e of G.enemies) { const def = WH.enemyTypes[e.type]; if (def.drawBeam) def.drawBeam(e); }
-    for (const e of G.enemies) WH.enemy.drawEnemy(e);
-    for (const b of G.eshots) WH.projectiles.drawEnemyShot(b);
-    for (const b of G.pshots) WH.projectiles.drawPlayerShot(b);
-    WH.player.draw();
+    for (const e of G.entities) {
+      const def = WH.entityTypes[e.type];
+      if (def.drawBeam) withSpiral(e.x, e.y, () => def.drawBeam(e));
+    }
+    for (const e of G.entities) withSpiral(e.x, e.y, () => WH.entity.drawEntity(e));
+    for (const b of G.redShots) withSpiral(b.x, b.y, () => WH.projectiles.drawRedShot(b));
+    for (const b of G.blueShots) withSpiral(b.x, b.y, () => WH.projectiles.drawBlueShot(b));
+    withSpiral(G.P.x, G.P.y, () => WH.player.draw());
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     WH.fx.draw();
@@ -2247,33 +3409,77 @@
     if (G.W && G.H) {
       const sx = nW / G.W, sy = nH / G.H;
       for (const w of G.wins) { w.x *= sx; w.y *= sy; w.w *= sx; w.h *= sy; }
-      for (const l of [G.enemies, G.pending, G.pshots, G.eshots, G.traps]) for (const o of l) { o.x *= sx; o.y *= sy; if ('w' in o) { o.w *= sx; o.h *= sy; } }
+      for (const l of [G.entities, G.pending, G.blueShots, G.redShots]) for (const o of l) { o.x *= sx; o.y *= sy; }
       if (G.P) { G.P.x *= sx; G.P.y *= sy; }
       G.mouse.x *= sx; G.mouse.y *= sy;
       G.ghosts = []; G.fx = [];
     }
     G.W = nW; G.H = nH;
     G.S = Math.min(G.W, G.H) / 30;
-    for (const e of G.enemies) {
-      const def = WH.enemyTypes[e.type];
-      e.r = G.S * CFG.enemyScale * (def.scale || 1);
+    for (const e of G.entities) {
+      const def = WH.entityTypes[e.type];
+      e.r = G.S * CFG.entityScale * (def.scale || 1);
     }
     draw();
+  }
+
+  function select(id) {
+    const wasVisible = !dom.select.hidden;
+    G.shifter = WH.shifters.get(id).id;
+    reset();
+    G.mode = 'ready';
+    if (wasVisible) {
+      // Selection screen shrinks away over CFG.selectShrink (0.5s).
+      G.selectPhase = 'shrink';
+      G.selectT = CFG.selectShrink;
+      dom.select.className = 'select shrink';
+    } else {
+      G.selectPhase = null;
+      G.selectT = 0;
+      dom.select.hidden = true;
+      dom.select.className = 'select';
+    }
+    WH.hud.setHint();
+    draw();
+    dom.stage.focus();
+  }
+
+  function toSelect(animateExpand) {
+    reset();
+    G.mode = 'select';
+    G.keys = {}; G.dashBuf = 0;
+    const expand = !!animateExpand;
+    G.selectPhase = expand ? 'expand' : null;
+    G.selectT = expand ? CFG.selectExpand : 0;
+    dom.select.hidden = false;
+    dom.select.className = expand ? 'select expand' : 'select';
+    WH.shifters.renderSelect();
+    WH.hud.setHint();
+    draw();
+  }
+
+  function tickSelect(dt) {
+    if (!G.selectPhase) return;
+    G.selectT -= dt;
+    if (G.selectT > 0) return;
+    if (G.selectPhase === 'shrink') dom.select.hidden = true;
+    dom.select.className = 'select';
+    G.selectPhase = null;
+    G.selectT = 0;
   }
 
   function init() {
     WH.input.init();
     window.addEventListener('resize', resize);
     resize();
-    reset();
-    WH.hud.setHint();
-    draw();
+    toSelect(true);
     let last = window.performance.now();
     function frame(now) {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
+      tickSelect(dt);
       if (G.mode === 'play') update(dt);
-      else if (G.mode === 'over') WH.fx.update(dt);
+      else if (G.mode === 'over') updateOver(dt);
       draw();
       WH.hud.update();
       window.requestAnimationFrame(frame);
@@ -2281,10 +3487,11 @@
     window.requestAnimationFrame(frame);
   }
 
-  WH.game = { reset, update, draw, resize };
+  WH.game = { reset, update, draw, resize, select, toSelect, deathPlace, withSpiral };
   init();
 })();
 </script>
+
 
 
 

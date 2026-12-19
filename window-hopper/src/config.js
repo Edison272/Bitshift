@@ -12,7 +12,7 @@
   const CFG = {
     rampSeconds: 300,
     // windows
-    startWindows: 12, startTarget: 13, endTarget: 7,          // normal window cap wobbles 6-8 at full ramp (red enemy windows are extra)
+    startWindows: 12, startTarget: 13, endTarget: 7,          // normal window cap wobbles 6-8 at full ramp (red windows are extra)
     teleStart: 1.8, teleEnd: 1.0,
     liveStart: [5, 8], liveEnd: [2.2, 3.5],
     blink: 1.3, blinkEnd: 0.9, blinkHz: 7,
@@ -20,13 +20,43 @@
     newLifeMult: 1.3,                                         // non-starting windows live 30% longer
     overlapMax: 0.4, overlapWidthMax: 0.5, reachFrac: 0.8, minAlive: 2, blinkStagger: 0.7, blinkStaggerEnd: 0.35, // max overlap: 40% area, 50% width
     redStart: 0.2, redEnd: 0.7, redAfter: 4,                  // chance a new window is red
-    redEnemiesStart: 1, redEnemiesEnd: 4.5, redFade: 0.8,   // enemies dropped per red window
+    redSpawnStart: 1, redSpawnEnd: 4.5, redFade: 0.8,        // red entities dropped per red window
     // helpful windows (teal; never red; count toward the normal cap)
     helpfulChance: 0.22,                                     // chance a normal window is helpful
-    helpHeal: 2,                                               // heal buff amount
-    shieldRadiusMult: 4,                                       // shield ring radius vs player radius
-    hasteMult: 0.8,                                            // fire-interval multiplier while Haste is active (20% faster; lasts window lifetime)
-    freezeDelay: 2, freezeDuration: 3,                         // trap delay; frozen enemy duration
+    helpHeal: 2,                                               // heal buff amount (also heals Commander reinforcements in the rect)
+    helpXp: 2,                                                 // Bonus XP window grant
+    healPlusMin: 0.26, healPlusMax: 0.65, healPlusCount: 1,    // one fully solid heal plus per heal; 30% larger size range (Units)
+    helperWeights: { heal: 1, bonusXp: 1, extraDash: 0.8, reinforce: 0.8, haste: 0.8 },
+    shieldRadiusMult: 4,                                       // shield ring radius vs player radius; also shield-break knockback distance (legacy)
+    hasteSpeedMult: 1.35, hasteDuration: 3,                   // +35% attack speed for 3s after entering a Gunner Haste window
+    freezeDuration: 3,                                         // legacy freeze duration
+    // Commander blue reinforcements (2-3 crawlers, 75% base health/damage)
+    reinforceMin: 2, reinforceMax: 3, blueShotSpeed: 16, blueShotDmg: 1, blueCrawlerHitEvery: 0.5,
+    reinforceHpMult: 0.75, reinforceDmgMult: 0.75,
+    blueInvuln: 0.6,                                           // blue entities are immune for 0.6s after taking a hit
+    // Shifters. Distances are in Units: 1 Unit = crawler diameter = 2 * S * entityScale.
+    shifters: {
+      vanillaHpBonus: 1, vanillaXpMult: 1.1,
+      speedrunnerSpeedMult: 1.25, speedrunnerHpMod: -1,
+      necroFireRateMult: 0.75,                                 // Necromancer additional -25% attack speed
+      necroHomeTurn: 1.0,                                      // radians/sec homing turn rate (reduced 50%)
+      necroSpreadDeg: 5, necroShotLife: 0.75,                  // Necromancer bullet spread / lifetime (seconds)
+      necroLife: 8, necroLifeStep: 0.3,                        // raised-ally base lifetime + 0.3s per upgrade stack
+      necroAllyBaseHpMult: 0.75,                             // raised allies start at 0.75x base max HP
+      necroAllyHpStep: 0.25, necroAllyHasteStep: 0.15,         // per-stack health and speed/damage multipliers for raised allies
+      commanderFireSlowMult: 1.5,                              // attacks 50% slower (no bullet-size buff)
+      commanderAuraRadius: 4, commanderAuraHeal: 1 / 3,        // proximity aura radius (Units), heals ~1 HP / 3s
+      commanderCountStep: 1,                                   // +1 reinforcement per count upgrade
+      speedrunnerDashRateStep: 0.5,                            // +50% Extra Dash window weight per Speedrunner upgrade stack
+      gunnerFireRateMult: 0.9,                                 // Gunner additional -10% attack speed
+      gunnerHeavyEvery: 5, gunnerHeavyDmgMult: 2.5, gunnerHeavyRadius: 2, gunnerHeavyKnockback: 1.5, // AoE radius/knockback in Units
+      knightHpBonus: 2, knightFireRateMult: 0.5,               // Knight attacks 50% slower
+      knightSizeMult: 1.3,                                     // Knight hitbox/entity size and dash-attack reach +30% (1:1 with size)
+      knightAoeRadius: 1.4, knightAoeStep: 0.25, knightKnockback: 1.5, // AoE base radius (Units), +25% radius per size upgrade stack
+      knightDmgMult: 1
+    },
+    // death / selection transitions (seconds; dying sequence doubled)
+    deathPause: 1.0, deathCollapse: 2.0, selectExpand: 0.7, selectShrink: 0.5,
     // player
     walk: 11, slowMult: 0.3,
     playerR: 0.34 * 1.5,                                       // player circle radius in S (50% larger)
@@ -36,21 +66,25 @@
     pointerDist: 2.2,                                          // aim arc radius multiplier (slightly farther out)
     glowR: 2.0, glowAlpha: 0.36,                               // weaker, smaller passive glow gradient
     dashLen: 5.25, dashTime: 0.052 / 1.25 + 0.2, dashCooldown: 0.55 * 2.2, // base duration +0.2s, -25% distance, +120% cooldown
+    dashRangeMult: 2.5,                                        // merged dash strike/knockback reach once dashAtk is owned (x player radius)
+    playerKbRate: 12,                                          // fraction per second of queued player knockback applied
     pGhost: 0.6, tGhost: 1.0, ghostLife: 0.35,                // afterimage spacing (arrow-lengths) and fade time
-    hp: 5, invuln: 1.2,
-    fireEvery: 0.28, shotSpeed: 30,                           // player fire interval doubled (50% slower)
-    spreadDeg: 20, spreadArcFrac: 0.2,                        // 20 degree bullet spread; arc = 20% of a semicircle
+    hp: 3, invuln: 1.2,                                        // all starting HP reduced by 2 from old base 5
+    fireEvery: 0.28 / 0.75, shotSpeed: 30,                     // all base attack speed reduced 25% (interval /0.75)
+    spreadDeg: 20, spreadArcFrac: 0.2,                        // default 20 degree bullet spread; arc = 20% of a semicircle
     regenEvery: 8, regenStep: 0.8, regenMin: 2.5,             // regen heal interval; each extra stack shortens it
-    // xp
-    firstLevelKills: 3, killsPerLevel: 2,                     // 3 kills first, then +2 each level
+    // xp: fixed per-type XP drops reduced 10% overall, then scaled 1x -> 2x over xpScaleSeconds (2 minutes)
+    xpDrop: { crawler: 1, dasher: 2, shooter: 2, akimbo: 3, beamer: 4, gunner: 15 },
+    xpDropMult: 0.9,                                          // all red-entity XP drops reduced by 10%
+    xpScaleSeconds: 120, xpFirstLevel: 3, xpPerLevel: 2,
     upgradeChoices: 6,                                        // cards offered per level-up
-    // enemies (shared)
-    enemyScale: 0.56,                                         // enemy radius vs arrow length
+    // entities (shared by both factions)
+    entityScale: 0.56,                                         // entity radius vs arrow length
     spawnCooldown: 1, spawnSlow: 0.4,
-    capStart: 5, capEnd: 20,
+    capStart: 5 * 1.5, capEnd: 20 * 1.5, capReleaseFrac: 0.6, // red-entity cap +50%: 7.5 -> 30; hysteresis: stop regular spawns at cap, resume below 60% of cap
     edgeStart: 3.5, edgeEnd: 1.1, edgeTele: 1.1,
     speedGain: 0.35, shootGain: 0.4, hpGain: 0.6,             // extra intensity at full ramp
-    enemyShotR: 0.28 * 0.7, enemyShotHitR: 0.35,              // shooter/akimbo bullets are 30% smaller
+    redShotR: 0.28 * 0.7, redShotHitR: 0.35,                  // red shooter/akimbo bullets are 30% smaller
     slowTime: 2.5, slowBase: 0.3, slowPerStack: 0.15, slowMax: 0.7, // bullet slow effect
     dashDmg: 1, dashKbSpeed: 18, dashKbDecay: 10,             // dash attack damage / knockback impulse
     // crawler (slow contact grunt)
@@ -62,7 +96,7 @@
     shooterCloseRate: 1.5, shooterCloseRange: 7,              // +50% attack speed inside this range (S)
     // akimbo (dual-gun strafing shooter variant)
     akimboHp: 5, akimboSpeed: 3, akimboRange: 12, akimboStrafeRange: 7,
-    akimboGunOffset: 0.46, akimboGunGx: 0.45, akimboGunLen: 0.68, akimboGunW: 0.32,
+    akimboGunOffset: 0.46, akimboGunGx: 0.45, akimboGunLen: 0.68 * 2, akimboGunW: 0.32, // gun length doubled
     akimboBurst: 2, akimboEvery: 2.5, akimboBurstGap: 0.3,    // 2 bullets, 0.3s apart, every 2.5s
     akimboCloseBurst: 4, akimboCloseEvery: 1.5,               // inside strafe range: 4 bullets every 1.5s
     closeStrafeRate: 1, closeStrafeSpeed: 1.5,                // up close: faster and more frequent strafing
@@ -83,7 +117,7 @@
     gunnerShotSpeedMult: 3,                                   // 3x standard bullet speed
     gunnerShotLong: 0.27 * 1.3, gunnerShotShort: 0.15 * 1.3,  // 30% larger oval shots
     gunnerMuzzle: 2.6,
-    // level-based grunt spawn chances
+    // level-based red spawn chances
     spawnDasherChance: 0.35, spawnShooterChance: 0.25, spawnBeamerChance: 0.15, spawnAkimboChance: 0.15
   };
 
