@@ -1,5 +1,6 @@
 /* input.js — owns keyboard/pointer/focus listeners and select -> ready -> play /
- * level-up key handling; R immediately returns to Shifter selection.
+ * level-up key handling; R immediately returns to Shifter selection; G toggles
+ * the secret dev tools during play (other input is swallowed while they are open).
  * Reads: WH.G { mode, keys, mouse, dashBuf }, WH.dom { stage, lvCards },
  *        WH.game.toSelect/select, WH.hud.setHint, WH.xp.choose.
  * Exposes: WH.input { init }.
@@ -26,6 +27,11 @@
     window.addEventListener('keydown', e => {
       if (GAME_KEYS.includes(e.code)) e.preventDefault();
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code === 'KeyG' && !e.repeat) {
+        if (WH.devtools.isOpen()) { WH.devtools.close(); return; }
+        if (G.mode === 'play') { WH.devtools.open(); return; }
+      }
+      if (WH.devtools.isOpen()) return;                          // paused dev tools swallow all other input
       if (e.code === 'KeyR') { WH.game.toSelect(); return; }
       if (G.mode === 'select') {
         if (e.code in PICK) {
@@ -49,10 +55,12 @@
     window.addEventListener('keyup', e => { G.keys[e.code] = false; });
     window.addEventListener('blur', () => { G.keys = {}; });
     dom.stage.addEventListener('pointermove', e => {
+      if (WH.devtools.isOpen()) return;
       const r = dom.stage.getBoundingClientRect();
       G.mouse.x = e.clientX - r.left; G.mouse.y = e.clientY - r.top;
     });
     dom.stage.addEventListener('pointerdown', e => {
+      if (WH.devtools.isOpen()) return;
       dom.stage.focus();
       if (G.mode === 'select' || G.mode === 'over') return;
       if (G.mode === 'play' || G.mode === 'ready') {

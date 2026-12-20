@@ -31,6 +31,32 @@
     return 'rgb(' + x.map((v, i) => Math.round(v + (y[i] - v) * k)).join(',') + ')';
   }
 
+  // Parse #rgb / #rrggbb / rgb() / rgba() into [r, g, b]; null when unparseable.
+  function parseColor(c) {
+    if (!c || typeof c !== 'string') return null;
+    if (c[0] === '#') {
+      const h = c.slice(1);
+      if (h.length === 3) return [0, 1, 2].map(i => parseInt(h[i] + h[i], 16));
+      if (h.length === 6) return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+      return null;
+    }
+    const m = c.match(/rgba?\(([^)]+)\)/);
+    if (!m) return null;
+    return m[1].split(',').slice(0, 3).map(v => parseFloat(v));
+  }
+
+  // Desaturate a colour toward its luma gray; k = 1 keeps it unchanged,
+  // k = 0 returns pure gray. Used to show entity health through saturation.
+  function desat(color, k) {
+    const f = Math.max(0, Math.min(1, k == null ? 1 : k));
+    if (f >= 0.999) return color;
+    const rgb = parseColor(color);
+    if (!rgb || rgb.some(v => !isFinite(v))) return color;
+    const gray = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+    const c = v => Math.round(gray + (v - gray) * f);
+    return 'rgb(' + c(rgb[0]) + ',' + c(rgb[1]) + ',' + c(rgb[2]) + ')';
+  }
+
   // Shortest distance between two axis-aligned rects {x, y, w, h}.
   function rectGap(a, b) {
     const dx = Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w));
@@ -51,5 +77,5 @@
     return 2 * WH.G.S * WH.CFG.entityScale;
   }
 
-  WH.util = { rand, lerp, TAU, wrap, shuffle, mix, rectGap, overlapFrac, unit };
+  WH.util = { rand, lerp, TAU, wrap, shuffle, mix, desat, rectGap, overlapFrac, unit };
 })();

@@ -1,12 +1,12 @@
 /* player.js — owns the player entity P: reset state (Shifter HP/speed),
  * movement, queued knockback, dash, aiming, auto-fire (Knight AoE pulse,
- * Gunner heavy-shot counter, Commander fire-rate/shot-size, Necromancer
+ * Gunner heavy-shot counter, universal attack-size multiplier, Necromancer
  * homing/spread/lifetime), timed Haste, regen, damage/invulnerability,
- * blue glow/particles, solid player-blue Commander aura ring, Knight pulse
+ * blue glow/particles scaled by stamina, solid player-blue Commander aura ring, Knight pulse
  * reticle, and the circle player + pointer indicator drawing.
  * Reads: WH.G { P, keys, mouse, wins, U, dashBuf, stranded, shake, mode, t, W, H, S },
  *        WH.CFG, WH.util, WH.COL, WH.dom.ctx, WH.fx, WH.windows, WH.entity.
- * Exposes: WH.player { reset, update, hurt, knockback, draw, dashDistance, regenInterval, knightRadius, sizeMult, radius }.
+ * Exposes: WH.player { reset, update, hurt, knockback, draw, dashDistance, dashReach, regenInterval, knightRadius, sizeMult, radius, attackSizeMult, staminaFraction, staminaRechargeTime, outlineColor }.
  */
 (function () {
   'use strict';
@@ -20,9 +20,10 @@
   function reset() {
     const sh = WH.shifters.current();
     const maxHp = CFG.hp + (sh.hpMod || 0);
+    const maxStamina = sh.dashCount || CFG.dashCharges || 1;
     G.P = {
       x: G.W / 2, y: G.H / 2, ang: -Math.PI / 2, fx: 0, fy: -1, dx: 0, dy: -1,
-      cd: 0, cdMax: CFG.dashCooldown, dashT: 0, dashActive: false, dashN: 0, gacc: 0, on: true,
+      stamina: maxStamina, staminaMax: maxStamina, dashT: 0, dashActive: false, dashN: 0, gacc: 0, on: true,
       hp: maxHp, maxHp, inv: 0, fire: 0, pEmit: 0, regenT: CFG.regenEvery,
       shield: false, haste: false, hasteT: 0, kbx: 0, kby: 0, shotN: 0
     };
@@ -31,7 +32,7 @@
   }
 
   // Entity-size multiplier from the current Shifter (Knight = 1.3). Player
-  // hitbox, drawing, and dash-attack reach all scale 1:1 with this value.
+  // hitbox and drawing scale 1:1 with this value.
   function sizeMult() {
     return (WH.shifters && WH.shifters.current().sizeMult) || 1;
   }
@@ -41,12 +42,24 @@
     return G.S * CFG.playerR * sizeMult();
   }
 
-  // Knight pulse radius in pixels: base Units radius plus +CFG.shifters.knightAoeStep
-  // per owned Knight attack-size upgrade stack.
+  // Universal player attack-size multiplier (+CFG.attackSizeStep per
+  // Expanded impact stack); scales bullets, AoEs, and dash-strike reach.
+  function attackSizeMult() {
+    return 1 + CFG.attackSizeStep * ((G.U && G.U.atkSize) || 0);
+  }
+
+  // Knight pulse radius in pixels: base Units radius scaled by attack size.
   function knightRadius() {
-    const base = CFG.shifters.knightAoeRadius * WH.util.unit();
-    const stacks = (G.U && G.U.knightSize) || 0;
-    return base * (1 + (CFG.shifters.knightAoeStep || 0) * stacks);
+    return CFG.shifters.knightAoeRadius * WH.util.unit() * attackSizeMult();
+  }
+
+  // General dash-strike reach: 0.6x the current dash distance once the upgrade
+  // is owned (or the short legacy reach without it), scaled by universal attack size.
+  function dashReach() {
+    const reach = (G.U && G.U.dashAtk > 0)
+      ? dashDistance() * CFG.dashRangeFrac
+      : radius() * CFG.dashLegacyMult;
+    return reach * attackSizeMult();
   }
 
   // Knight attack: circular AoE in front of the aim direction. The blast
@@ -90,18 +103,27 @@
     return Math.max(CFG.regenMin, CFG.regenEvery * Math.pow(CFG.regenStep, stacks - 1));
   }
 
-  // Passive glow is 0 after a dash and fades linearly back in during the
-  // remaining cooldown, reaching full strength when dash is ready again.
-  function glowLevel() {
+  // Seconds to regenerate one full dash charge; Quick dash reduces this.
+  function staminaRechargeTime() {
+    return Math.max(0.001, CFG.dashCooldown * ((G.U && G.U.cd) || 1));
+  }
+
+  // Current stamina as a 0..1 fraction of the Shifter's dash capacity.
+  function staminaFraction() {
     const P = G.P;
-    if (P.dashActive) return 0;
-    if (P.cd <= 0) return 1;
-    const fadeSpan = Math.max(0.001, P.cdMax - CFG.dashTime);
-    return Math.max(0, Math.min(1, 1 - P.cd / fadeSpan));
+    if (!P || !P.staminaMax) return 0;
+    return Math.max(0, Math.min(1, P.stamina / P.staminaMax));
+  }
+
+  // Normal player outline is binary, never gray: white while at least one
+  // full dash charge is available, dark otherwise.
+  function outlineColor() {
+    const P = G.P;
+    return P && P.stamina >= 1 - 1e-9 ? '#fff' : COL.dark;
   }
 
   // Continuous blue drifting particles; faster during a dash strike, and
-  // scaled by the passive glow so they vanish and fade back in after a dash.
+  // scaled by stamina so they vanish at empty and return as stamina refills.
   function emitParticles(dt, dashAtk, glow) {
     const P = G.P, S = G.S;
     P.pEmit += dt * (dashAtk ? 60 : 12 * glow);
@@ -128,11 +150,12 @@
     let ux = 0, uy = 0;
     if (il) { ux = ix / il; uy = iy / il; P.fx = ux; P.fy = uy; }
 
-    P.cd = Math.max(0, P.cd - dt);
+    P.stamina = Math.min(P.staminaMax, P.stamina + dt / staminaRechargeTime());
     P.inv = Math.max(0, P.inv - dt);
     G.dashBuf = Math.max(0, G.dashBuf - dt);
-    if (G.dashBuf > 0 && P.cd <= 0 && P.dashT <= 0) {
-      P.dashT = CFG.dashTime; P.cdMax = CFG.dashCooldown * G.U.cd; P.cd = P.cdMax; G.dashBuf = 0;
+    if (G.dashBuf > 0 && P.stamina >= 1 - 1e-9 && P.dashT <= 0) {
+      P.stamina = Math.max(0, P.stamina - 1);
+      P.dashT = CFG.dashTime; G.dashBuf = 0;
       P.dx = il ? ux : P.fx; P.dy = il ? uy : P.fy;
       P.gacc = S * CFG.pGhost;                                   // first echo drops at the start point
       P.dashN++;
@@ -184,7 +207,7 @@
           heavy = P.shotN % CFG.shifters.gunnerHeavyEvery === 0;
         }
         WH.projectiles.spawnPlayerShot(P.x, P.y, Math.cos(a), Math.sin(a), a, {
-          scale: heavy ? 1.6 : 1,
+          scale: (heavy ? 1.6 : 1) * attackSizeMult(),
           homing: !!sh.homing,
           heavy,
           life: sh.id === 'necromancer' ? CFG.shifters.necroShotLife : null
@@ -201,7 +224,7 @@
       }
     }
 
-    emitParticles(dt, P.dashActive && G.U.dashAtk > 0, glowLevel());
+    emitParticles(dt, P.dashActive && G.U.dashAtk > 0, staminaFraction());
   }
 
   // Queue a knockback displacement away from (sx, sy) totalling dist.
@@ -306,7 +329,7 @@
   function draw() {
     const P = G.P, S = G.S, pr = radius();
     const dashAtk = P.dashActive && G.U.dashAtk > 0;
-    const glow = glowLevel();
+    const glow = staminaFraction();
     const flick = P.inv > 0 && Math.floor(P.inv * 14) % 2 === 0;
 
     // dark-blue pulsing circle whenever the player is not on a window
@@ -321,7 +344,7 @@
       ctx.restore();
     }
 
-    // weak blue radial-gradient glow halo; gone after a dash until cooldown fades it back in
+    // weak blue radial-gradient glow halo; scales with current stamina
     if (glow > 0.005 || dashAtk) {
       ctx.save();
       const glowR = pr * (dashAtk ? 3.2 : CFG.glowR);
@@ -340,8 +363,8 @@
       ctx.restore();
     }
 
-    // circle body: blue fill + glow-dependent outline. The outline is part of
-    // the passive glow: dark-blue right after a dash, fading back to white.
+    // circle body: blue fill + binary stamina-dependent outline (white while
+    // a full dash charge is available, dark otherwise; never gray).
     ctx.save();
     ctx.beginPath(); ctx.arc(P.x, P.y, pr, 0, TAU);
     if (dashAtk) {
@@ -357,7 +380,7 @@
       ctx.shadowBlur = S * 0.9 * glow;
       ctx.fillStyle = COL.arrow; ctx.fill();
       ctx.lineWidth = CFG.playerOutline;
-      ctx.strokeStyle = mix(COL.dark, '#fff', glow); ctx.stroke();
+      ctx.strokeStyle = outlineColor(); ctx.stroke();
     }
     ctx.restore();
 
@@ -368,5 +391,5 @@
     drawPointer(P.x, P.y, P.ang, pr);
   }
 
-  WH.player = { reset, update, hurt, knockback, draw, dashDistance, regenInterval, knightRadius, sizeMult, radius };
+  WH.player = { reset, update, hurt, knockback, draw, dashDistance, dashReach, regenInterval, knightRadius, sizeMult, radius, attackSizeMult, staminaFraction, staminaRechargeTime, outlineColor };
 })();

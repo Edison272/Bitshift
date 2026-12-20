@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Window Hopper</title>
-<meta name="claude:search" content="Top-down 2D arcade shooter prototype with roguelite level-ups. Choose a Shifter (Vanilla, Speedrunner, Necromancer, Commander, Gunner, Knight) before play. The selection screen is a gray window: choose a Shifter, select with click or 1-6, and it shrinks away over 0.5s. On death, the game freezes for 1s, all game elements individually spiral into the center in x/y while shrinking over 2s, then the selection screen expands back in over 0.7s; R also returns to selection immediately. Move a blue circle with WASD, dash with space between gray windows, and aim with the mouse. Red crawler, dasher, shooter, akimbo, beamer entities and a periodic Gunner miniboss spawn from the screen edges or drop in through red windows. Each entity type can belong to either color faction (red or blue). Red entities target the nearest blue entity (player or blue unit); blue entities target the nearest red entity. Chance-based teal helpful windows roll from the selected Shifter's pool: default Heal (+2 HP, plus one fully solid white-centered, colored-outline plus particle in the healed entity's color) and Bonus XP, plus Speedrunner Extra Dash (refresh dash, more common with its exclusive upgrade), Gunner Haste (+35% attack speed for 3s), and Commander Reinforcements (2-3 blue crawlers at 75% base stats); consumed helpers revert to gray. Shifters have unique attacks, helper windows, and upgrades (Knight: 50% slower, 1.4-Unit AoE, 30% larger hitbox and dash reach; Speedrunner: +50% Extra Dash window weight per stack). Expiring bullets emit larger, 25%-further-apart non-glowing white/blue particles. Red-entity kills drop fixed per-type XP reduced 10% and scaled 1x-2x over two minutes; each level up offers six upgrades. The HUD shows the selected Shifter and the eligible red-entity count against the cap (+50%).">
+<meta name="claude:search" content="Top-down 2D arcade shooter prototype with roguelite level-ups. Choose a Shifter (Vanilla, Speedrunner, Necromancer, Commander, Gunner, Knight) before play. The selection screen is a gray window: choose a Shifter, select with click or 1-6, and it shrinks away over 0.5s. On death, the game freezes for 1s, all game elements individually spiral into the center in x/y while shrinking over 2s, then the selection screen expands back in over 0.7s; R also returns to selection immediately. Move a blue circle with WASD, dash with space between gray windows, and aim with the mouse. Dashes spend a stamina pool shown as a solid-blue segmented bar directly above the XP bar with thick segment dividers; the player outline is white while a full dash charge is available and dark otherwise (never gray), and Speedrunner holds two dash charges. Dashers charge only when within half of their 30%-longer dash travel, curve while steering back after a dash, decelerate rapidly to a slow recovery speed, bounce off arena walls to chase at recovery speed for the rest of recovery, then accelerate back to chase speed. Hit spill particles are 60% larger and shrink/fade to nothing. Red crawler, dasher, shooter, strafer, beamer entities and a periodic Gunner miniboss spawn from the screen edges or drop in through red windows. Each entity type can belong to either color faction (red or blue). Red entities target the nearest blue entity (player or blue unit); blue entities target the nearest red entity. Chance-based teal helpful windows roll default Heal (+2 HP, plus one fully solid white-centered, colored-outline plus particle in the healed entity's color) and Bonus XP; each Shifter's special window ability is instead created as a new teal window on its cooldown (Speedrunner Extra Dash every 5s and fully refills stamina, Gunner Haste every 6s for +35% attack speed for 3s, Commander Reinforcements every 7.5s for 2-3 blue crawlers at 75% base stats); consumed helpers revert to gray. Shifters have unique attacks and upgrades (Knight: 50% slower, 1.4-Unit AoE, 30% larger hitbox; Speedrunner: Extra Dash cooldown -15% per stack). Expanded impact is a universal player attack-size upgrade; dash reach scales with player hitbox radius for every Shifter. Damaged entities lose saturation (15% at 0 HP) and leak solid colored particles when hit. Expiring bullets emit larger, 25%-further-apart non-glowing white/blue particles. Enemy kills drop fixed per-type XP reduced 10% and scaled 1x-2x over two minutes; each level up offers six upgrades. The HUD shows the selected Shifter and the eligible enemy count against the cap (+50%), with a large HP readout at the top right.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
 <style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <style>
-  /* Layout: full-bleed canvas, HUD top-left, golden XP bar bottom-center, upgrade picker as a centered overlay. Single dark look by design. */
+  /* Layout: full-bleed canvas, HUD top-left, XP bar and segmented stamina bar bottom-center, upgrade picker as a centered overlay. Single dark look by design. */
   :root {
     --bg: #000;
     --ink: #e9ebef;
@@ -46,15 +46,26 @@
     display: flex; flex-wrap: wrap; gap: 4px 22px; align-items: baseline;
     padding-top: 12px;
     padding-left: max(16px, env(safe-area-inset-left, 0px));
-    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-right: max(170px, env(safe-area-inset-right, 0px));
     font: 12px var(--mono); color: var(--dim); pointer-events: none;
     font-variant-numeric: tabular-nums;
+  }
+  .hp-panel {
+    position: absolute; top: 10px; right: max(16px, env(safe-area-inset-right, 0px));
+    display: flex; align-items: baseline; gap: 10px;
+    font: 700 38px var(--display); letter-spacing: .04em;
+    color: var(--ink); pointer-events: none; font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 18px rgba(106, 160, 255, .35);
+  }
+  .hp-panel .lab {
+    text-transform: uppercase; letter-spacing: .1em;
+    font: 700 13px var(--mono); color: var(--accent);
   }
   .hud .name { font: 700 13px var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
   .hud .lab { text-transform: uppercase; letter-spacing: .08em; font-size: 10px; margin-right: 6px; }
   .hud .val { color: var(--ink); }
   .hint {
-    position: absolute; bottom: 58px; left: 50%; transform: translateX(-50%);
+    position: absolute; bottom: 74px; left: 50%; transform: translateX(-50%);
     max-width: calc(100% - 32px); text-align: center;
     padding: 7px 12px; border: 1px solid #2a2d33; border-radius: 6px;
     background: rgba(0,0,0,.65); font: 12px var(--mono); color: var(--dim);
@@ -70,6 +81,17 @@
     pointer-events: none;
   }
   .xp-lab { font: 700 13px var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--gold); }
+  .stamina-track {
+    position: relative; width: 100%; height: 8px; border-radius: 3px;
+    background: #071226; border: 1px solid #21457d; overflow: hidden;
+  }
+  .stamina-fill {
+    height: 100%; width: 100%;
+    background: #2f7bff;
+    box-shadow: 0 0 8px rgba(106, 160, 255, .7);
+  }
+  .stamina-segs { position: absolute; inset: 0; pointer-events: none; }
+  .stamina-segs i { position: absolute; top: 0; bottom: 0; width: 10px; margin-left: -5px; background: rgba(0, 0, 0, .75); }
   .xp-track { width: 100%; height: 9px; border-radius: 3px; background: #1a1405; border: 1px solid #4d3b0e; overflow: hidden; }
   .xp-fill {
     height: 100%; width: 0;
@@ -149,6 +171,62 @@
     .select-win { max-height: 100%; }
     .shifter-card { width: 100%; max-width: 420px; }
   }
+
+  .devtools {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+    background: rgba(0, 0, 0, .74); cursor: default;
+  }
+  .dev-win, .dev-win * { box-sizing: border-box; }
+  .dev-win {
+    width: min(780px, 100%); height: min(620px, calc(100% - 8px));
+    display: flex; flex-direction: column; overflow: hidden;
+    background: var(--win); color: #14161a;
+    border: 1px solid var(--win-edge); border-radius: 2px;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 22px 70px rgba(0, 0, 0, .65);
+  }
+  .dev-bar {
+    flex: 0 0 auto;
+    display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 10px;
+    background: var(--win-bar); border-bottom: 1px solid var(--win-edge);
+    color: #20242a; font: 700 13px var(--display); letter-spacing: .07em; text-transform: uppercase;
+  }
+  .dev-body {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--win);
+    scrollbar-width: thin; scrollbar-color: var(--win-edge) var(--win);
+  }
+  .dev-body::-webkit-scrollbar { width: 12px; }
+  .dev-body::-webkit-scrollbar-track { background: var(--win); border-left: 1px solid var(--win-edge); }
+  .dev-body::-webkit-scrollbar-thumb { background: var(--win-edge); border: 3px solid var(--win); border-radius: 6px; }
+  .dev-label { font: 700 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: #454b54; }
+  .dev-btn {
+    padding: 10px 12px; border: 1px solid var(--win-edge); border-radius: 3px;
+    background: #e4e7ea; color: #14161a; font: 700 13px var(--display);
+    letter-spacing: .02em; text-align: left; cursor: pointer;
+  }
+  .dev-btn:hover, .dev-btn:focus-visible { border-color: #20242a; outline: none; box-shadow: 0 0 0 2px rgba(106, 160, 255, .45); }
+  .dev-btn.warn { border-color: var(--rwin-edge); color: #7e2b30; }
+  .dev-summon { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .dev-summon .dev-btn { text-align: center; }
+  .dev-sub { font: 11px var(--mono); color: #454b54; text-align: center; }
+  .dev-show {
+    position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+    display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+    cursor: default;
+  }
+  .dev-show-btn {
+    padding: 20px 28px 20px 20px; border: 2px solid var(--accent); border-left: 0; border-radius: 0 8px 8px 0;
+    background: rgba(10, 20, 36, .92); color: var(--ink);
+    font: 700 24px var(--display); letter-spacing: .06em; text-transform: uppercase; cursor: pointer;
+    box-shadow: 0 0 18px rgba(0, 0, 0, .5);
+  }
+  .dev-show-btn:hover, .dev-show-btn:focus-visible { box-shadow: 0 0 24px rgba(106, 160, 255, .65); outline: none; }
+  .dev-show-sub {
+    padding: 4px 12px 4px 10px; background: rgba(10, 20, 36, .85); border-radius: 0 4px 4px 0;
+    font: 12px var(--mono); color: var(--dim);
+  }
 </style>
 </head><body>
 <div id="stage" tabindex="0">
@@ -157,15 +235,16 @@
     <span class="name">Window Hopper</span>
     <span><span class="lab">Shifter</span><span class="val" id="hShifter">Vanilla</span></span>
     <span><span class="lab">Time</span><span class="val" id="hTime">0:00</span></span>
-    <span><span class="lab">HP</span><span class="val" id="hHp">3</span></span>
     <span><span class="lab">Kills</span><span class="val" id="hKills">0</span></span>
     <span><span class="lab">Windows</span><span class="val" id="hWin">0</span></span>
-    <span><span class="lab">Red Entities</span><span class="val" id="hCap">0 / 8</span></span>
+    <span><span class="lab">Enemies</span><span class="val" id="hCap">0 / 8</span></span>
     <span><span class="lab">Stranded</span><span class="val" id="hStr">0.0s</span></span>
   </div>
+  <div class="hp-panel"><span class="lab">HP</span><span class="val" id="hHp">3 / 3</span></div>
   <div class="hint ready" id="hint">Click or press any key to start</div>
   <div class="xp">
     <div class="xp-lab" id="xpLab">Lvl 1</div>
+    <div class="stamina-track" id="staminaBar" aria-label="Stamina"><div class="stamina-fill" id="staminaFill"></div><div class="stamina-segs" id="staminaSegs"></div></div>
     <div class="xp-track"><div class="xp-fill" id="xpFill"></div></div>
   </div>
   <div class="levelup" id="lv" hidden>
@@ -185,6 +264,25 @@
       </div>
     </div>
   </div>
+  <div class="devtools" id="devtools" hidden>
+    <div class="dev-win">
+      <div class="dev-bar">
+        <span class="win-dots"><i></i><i></i><i></i></span>
+        <span>Developer Tools</span>
+      </div>
+      <div class="dev-body">
+        <button class="dev-btn" id="devHide">Hide dev tools</button>
+        <button class="dev-btn warn" id="devClear">Clear all enemies</button>
+        <div class="dev-label">Summon enemy</div>
+        <div class="dev-summon" id="devSummon"></div>
+        <div class="dev-sub">Paused · G closes dev tools &amp; resumes</div>
+      </div>
+    </div>
+  </div>
+  <div class="dev-show" id="devShow" hidden>
+    <button class="dev-show-btn" id="devShowBtn">Show dev tools</button>
+    <div class="dev-show-sub">Paused · G resumes the game</div>
+  </div>
 </div>
 
 <!-- Ordered classic scripts sharing the single WH namespace (no modules/bundler). -->
@@ -199,7 +297,7 @@
 <script src="src/entities/entity.js"></script>
 <script src="src/entities/crawler.js"></script>
 <script src="src/entities/shooter.js"></script>
-<script src="src/entities/akimbo.js"></script>
+<script src="src/entities/strafer.js"></script>
 <script src="src/entities/gunner.js"></script>
 <script src="src/entities/dasher.js"></script>
 <script src="src/entities/beamer.js"></script>
@@ -208,5 +306,6 @@
 <script src="src/systems/xp.js"></script>
 <script src="src/systems/fx.js"></script>
 <script src="src/systems/hud.js"></script>
+<script src="src/systems/devtools.js"></script>
 <script src="src/game.js"></script>
 </body></html>

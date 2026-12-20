@@ -1,6 +1,6 @@
 /* state.js — owns WH.G (all shared mutable game state), the canvas/context,
  * DOM element references and the CSS colour tokens.
- * Reads: DOM (#c, #stage, HUD, XP bar, level-up overlay), CSS custom properties,
+ * Reads: DOM (#c, #stage, HUD, XP/stamina bars, level-up overlay), CSS custom properties,
  *        WH.CFG (initial miniboss timer).
  * Exposes: WH.G, WH.dom, WH.COL.
  */
@@ -15,8 +15,12 @@
   const hShifter = document.getElementById('hShifter');
   const hint = document.getElementById('hint');
   const xpLab = document.getElementById('xpLab'), xpFill = document.getElementById('xpFill');
+  const staminaFill = document.getElementById('staminaFill'), staminaSegs = document.getElementById('staminaSegs');
   const lv = document.getElementById('lv'), lvCards = document.getElementById('lvCards');
   const select = document.getElementById('select'), selectCards = document.getElementById('selectCards');
+  const devtools = document.getElementById('devtools'), devHide = document.getElementById('devHide');
+  const devClear = document.getElementById('devClear'), devSummon = document.getElementById('devSummon');
+  const devShow = document.getElementById('devShow'), devShowBtn = document.getElementById('devShowBtn');
   const css = window.getComputedStyle(document.documentElement);
   const col = n => css.getPropertyValue(n).trim();
   const COL = {
@@ -43,15 +47,16 @@
     shifter: 'vanilla',
     wins: [], P: null, ghosts: [],
     entities: [], pending: [], blueShots: [], redShots: [], fx: [],
-    spawnT: 1.5, edgeT: 1.5, gunnerT: WH.CFG.gunnerEvery, lastBlink: -9, dashBuf: 0, capHeld: false,
+    spawnT: 1.5, edgeT: 1.5, gunnerT: WH.CFG.gunnerEvery, lastBlink: -9, dashBuf: 0, capHeld: false, abilityT: 0,
     deathT: 0, selectPhase: null, selectT: 0,
+    dev: { open: false, hidden: false },
     kills: 0, stranded: 0, shake: 0,
     lvl: 1, xp: 0, need: WH.CFG.xpFirstLevel, picks: 0, options: [],
-    U: { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, slow: 0, regen: 0, extraDashRate: 0, allyHp: 0, allyHaste: 0, necroLife: 0, allyCount: 0, allyTier: 0, knightSize: 0, n: {} }
+    U: { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, slow: 0, regen: 0, momentum: 0, allyHp: 0, allyHaste: 0, necroLife: 0, allyCount: 0, allyTier: 0, atkSize: 0, n: {} }
   };
 
   WH.G = G;
-  WH.dom = { cv, ctx, stage, hTime, hWin, hStr, hHp, hKills, hCap, hShifter, hint, xpLab, xpFill, lv, lvCards, select, selectCards };
+  WH.dom = { cv, ctx, stage, hTime, hWin, hStr, hHp, hKills, hCap, hShifter, hint, xpLab, xpFill, staminaFill, staminaSegs, lv, lvCards, select, selectCards, devtools, devHide, devClear, devSummon, devShow, devShowBtn };
   WH.COL = COL;
   WH.PAL = PAL;
   WH.pal = pal;

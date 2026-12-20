@@ -2,9 +2,9 @@
  * placement (slightly clustered, <= half-width overlap, low-HP adjacency),
  * spawn timer + immediate refill to the normal window cap (red windows are
  * extra and never consume the cap), helpful teal windows rolled from the
- * current Shifter's pool (heal/bonusXp plus extraDash/haste/reinforce;
- * consumed helpers revert to gray), tele -> live
- * -> blink -> dead lifecycle, blink safety rule, red-window rune telegraphs,
+ * current Shifter's pool (default heal/bonusXp; consumed helpers revert to
+ * gray), character window abilities spawned as extra helpful windows on their
+ * own cooldown, tele -> live -> blink -> dead lifecycle, blink safety rule, red-window rune telegraphs,
  * platform support check (player counts as supported/inside when any part of
  * its hitbox circle overlaps a live/blink window rect, not just its center)
  * and window drawing.
@@ -12,7 +12,8 @@
  *        WH.CFG, WH.util, WH.COL, WH.dom.ctx, WH.difficulty, WH.player.dashDistance,
  *        WH.spawner.pickType, WH.fx.plusBurst/explode, WH.entity.makeEntity.
  * Exposes: WH.windows { make, randSize, place, spawnWindow, updateSpawnTimer,
- *          updateHelpful, update, canBlink, supported, draw }.
+ *          updateAbility, abilityCooldown, spawnAbilityWindow, updateHelpful,
+ *          update, canBlink, supported, draw }.
  */
 (function () {
   'use strict';
@@ -27,16 +28,10 @@
     shield: 'Shield', haste: 'Haste', freeze: 'Freeze Trap', reinforce: 'Reinforcements'
   };
 
-  // Effective helper weight: base CFG weight, with the Speedrunner-only
-  // upgrade scaling Extra Dash weight by +CFG.shifters.speedrunnerDashRateStep
-  // per stack.
+  // Effective helper weight from CFG.helperWeights (default 1).
   function helpWeight(h) {
     const weights = CFG.helperWeights || {};
-    let w = weights[h] == null ? 1 : weights[h];
-    if (h === 'extraDash' && G.U && G.U.extraDashRate) {
-      w *= 1 + (CFG.shifters.speedrunnerDashRateStep || 0) * G.U.extraDashRate;
-    }
-    return w;
+    return weights[h] == null ? 1 : weights[h];
   }
 
   // Roll a helpful-window type from the current Shifter's pool using effective weights.
@@ -63,7 +58,7 @@
 
   function normalCount() {
     let n = 0;
-    for (const w of G.wins) if (!w.redOrigin) n++;
+    for (const w of G.wins) if (!w.redOrigin && !w.abilityWindow) n++;
     return n;
   }
 
@@ -167,6 +162,40 @@
     }
   }
 
+  // Character window abilities: each Shifter's special helpful window is no
+  // longer rolled randomly; instead it appears as a new extra helpful window
+  // on its own cooldown. Entering it triggers the same effect as before.
+  function abilityCooldown() {
+    const sh = WH.shifters.current();
+    if (!sh.ability) return 0;
+    let base = (CFG.abilityCooldowns && CFG.abilityCooldowns[sh.ability]) || 0;
+    if (sh.ability === 'extraDash') {
+      const step = CFG.shifters.speedrunnerAbilityCdStep || 0;
+      base *= Math.max(0.25, 1 - step * ((G.U && G.U.momentum) || 0));
+    }
+    return base;
+  }
+
+  function spawnAbilityWindow() {
+    const ability = WH.shifters.current().ability;
+    if (!ability) return false;
+    const c = place(CFG.overlapMax);
+    if (!c) return false;
+    const life = (CFG.abilityWindowLife || 10) * ((G.U && G.U.life) || 1);
+    const win = make(c.x, c.y, c.w, c.h, 'tele', CFG.teleStart, life, false, ability);
+    win.abilityWindow = true;
+    G.wins.push(win);
+    return true;
+  }
+
+  function updateAbility(dt) {
+    if (!WH.shifters.current().ability) return;
+    G.abilityT = Math.max(0, (G.abilityT || 0) - dt);
+    if (G.abilityT > 0) return;
+    if (spawnAbilityWindow()) G.abilityT = abilityCooldown();
+    else G.abilityT = 0.25;                                    // placement failed: retry shortly
+  }
+
   // A window may start blinking only if at least 2 other windows are live and
   // the stagger interval since the last blink start has elapsed.
   function canBlink(w) {
@@ -204,7 +233,7 @@
   // and Reinforcements (Commander spawns 2-3 + count-upgrade blue crawlers at
   // 75% base stats). Legacy Shield/Freeze branches remain unreachable.
   // Commander reinforcement types by upgrade tier: shooters are always the
-  // most common improved type, followed by dashers, akimbos, and beamers
+  // most common improved type, followed by dashers, strafers, and beamers
   // (rarest). Tier 0 is crawlers only.
   function commanderTypeWeights(tier) {
     const t = Math.max(0, tier || 0);
@@ -213,7 +242,7 @@
       crawler: Math.max(0.1, 0.35 - 0.05 * t),
       shooter: 0.45 + 0.10 * t,
       dasher: 0.12 + 0.05 * t,
-      akimbo: 0.06 + 0.04 * t,
+      strafer: 0.06 + 0.04 * t,
       beamer: 0.02 + 0.025 * t
     };
   }
@@ -271,7 +300,7 @@
       } else if (help === 'bonusXp') {
         WH.xp.addXp(CFG.helpXp);
       } else if (help === 'extraDash') {
-        P.cd = 0;
+        P.stamina = P.staminaMax;
         WH.fx.explode(P.x, P.y, 12, 8, COL.arrow);
       } else if (help === 'shield') {
         if (!P.shield) P.shield = true;                        // legacy unreachable helper
@@ -372,5 +401,5 @@
     ctx.restore();
   }
 
-  WH.windows = { make, randSize, place, spawnWindow, updateSpawnTimer, updateHelpful, update, canBlink, supported, draw };
+  WH.windows = { make, randSize, place, spawnWindow, updateSpawnTimer, updateAbility, abilityCooldown, spawnAbilityWindow, updateHelpful, update, canBlink, supported, draw };
 })();

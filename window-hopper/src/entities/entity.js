@@ -1,17 +1,17 @@
 /* entity.js — owns the character type registry WH.entityTypes and all shared
  * entity mechanics usable by either faction (red or blue): makeEntity,
  * per-entity update frame (red targets the nearest blue entity = player or
- * blue unit; blue targets the nearest red entity; 2.5x dash reach when dash
- * upgrades owned), separation, knockback
+ * blue unit; blue targets the nearest red entity; general dash reach scaled
+ * by player radius), separation, knockback
  * helper, blue-unit damage, pending-outline helper, spawn-in draw wrapper,
  * hit/kill handling and dispatch to type files.
  * Reads: WH.G { entities, pending, P, W, H, S, t, kills, U }, WH.CFG, WH.util,
  *        WH.COL, WH.dom.ctx, WH.difficulty, WH.fx, WH.xp, WH.player.
- * Exposes: WH.entityTypes (filled by crawler.js/shooter.js/akimbo.js/gunner.js/dasher.js/beamer.js),
+ * Exposes: WH.entityTypes (filled by crawler.js/shooter.js/strafer.js/gunner.js/dasher.js/beamer.js),
  *          WH.entity { makeEntity, updateEntity, separateEntities, drawEntity,
  *                      drawPending, drawPendingOutline, drawShape, killEntity,
  *                      knockback, nearestRed, nearestBlue, hurtBlue, hurtRed,
- *                      healBlue, commanderAura }.
+ *                      healBlue, commanderAura, pal, healthSat }.
  */
 (function () {
   'use strict';
@@ -45,10 +45,27 @@
       age: 0, hit: 0, ang: Math.atan2(P.y - y, P.x - x), gacc: 0,
       strafeT: Math.random(), strafeDir: Math.random() < 0.5 ? -1 : 1, shootT: rand(0.8, 1.4),
       burstLeft: 0, burstT: 0, burstSide: -1,
-      state: 'chase', st: 0, dcd: rand(0.8, 1.6), dvx: 0, dvy: 0, rt: 0, rdx: 0, rdy: 0,
+      state: 'chase', st: 0, dcd: rand(0.8, 1.6), dvx: 0, dvy: 0, turnDur: 0, rt: 0, rdx: 0, rdy: 0,
       aimFrom: 0, aimDelta: 0, shotN: 0,
       slowT: 0, freezeT: 0, kvx: 0, kvy: 0, lastDashHit: 0, atkT: 0, invT: 0, healT: 0,
       target: null
+    };
+  }
+
+  // Health drives saturation: full HP keeps the full faction colour, 0% HP
+  // drops to 15% saturation. Glow stays vivid so telegraphs still read as danger.
+  function healthSat(e) {
+    const max = e.hpMax == null ? e.hp : e.hpMax;
+    const frac = max > 0 ? Math.max(0, Math.min(1, e.hp / max)) : 0;
+    return 0.15 + 0.85 * frac;
+  }
+
+  function palFor(e) {
+    const base = WH.pal(e.blue), k = healthSat(e);
+    return {
+      body: WH.util.desat(base.body, k),
+      edge: WH.util.desat(base.edge, k),
+      dark: base.dark, glow: base.glow
     };
   }
 
@@ -144,7 +161,7 @@
     if (!a || !a.blue || a.hp <= 0) return false;
     if (a.invT > 0) return true;
     a.hp -= 1; a.hit = 0.07; a.invT = CFG.blueInvuln;
-    WH.fx.explode(a.x, a.y, 4, 6, COL.arrow);
+    WH.fx.spill(a.x, a.y, palFor(a).body, 4);
     if (a.hp <= 0) killEntity(a);
     return true;
   }
@@ -155,7 +172,7 @@
   function hurtRed(a, amount) {
     if (!a || a.blue || a.hp <= 0) return false;
     a.hp -= amount == null ? 1 : amount; a.hit = 0.07;
-    WH.fx.explode(a.x, a.y, 3, 5);
+    WH.fx.spill(a.x, a.y, palFor(a).body, 4);
     if (a.hp <= 0) killEntity(a);
     return true;
   }
@@ -249,15 +266,11 @@
     }
 
     // Merged dash strike/knockback: each dash hits each red entity at most
-    // once, reaches 2.5x the player's hitbox radius when the upgrade is owned
-    // (so it scales 1:1 with entity size), and each stack increases both
-    // damage and knockback. Without the upgrade, the legacy short reach also
-    // scales with entity size.
+    // once. Reach is a general property: 0.6x the current dash distance when
+    // owned (or the short legacy reach), scaled by attack size.
     if (!blue && P.dashActive && e.hp > 0 && e.lastDashHit !== P.dashN) {
       const pdx = e.x - P.x, pdy = e.y - P.y, pd = Math.hypot(pdx, pdy);
-      const dashReach = G.U.dashAtk > 0
-        ? WH.player.radius() * CFG.dashRangeMult
-        : S * 0.4 * WH.player.sizeMult();
+      const dashReach = WH.player.dashReach();
       if (pd < e.r + dashReach) {
         e.lastDashHit = P.dashN;
         const nux = pd > 0.001 ? pdx / pd : P.dx;
@@ -265,9 +278,9 @@
         if (G.U.dashAtk > 0) {
           const push = CFG.dashKbSpeed * S * G.U.dashAtk;
           e.kvx += nux * push; e.kvy += nuy * push;
-          e.hp -= CFG.dashDmg * G.U.dashAtk;
+          e.hp -= (CFG.dashDmg * G.U.dashAtk) + ((G.U.dmg || 1) - 1);
           e.hit = 0.07;
-          WH.fx.explode(e.x, e.y, 6, 9);
+          WH.fx.spill(e.x, e.y, palFor(e).body, 6);
           if (e.hp <= 0) killEntity(e);
         }
       }
@@ -279,6 +292,9 @@
     const entities = G.entities;
     for (let i = 0; i < entities.length; i++) for (let j = i + 1; j < entities.length; j++) {
       const a = entities[i], b = entities[j];
+      // Dashers phase through other entities while charging their dash.
+      if ((a.type === 'dasher' && a.state === 'charge') ||
+          (b.type === 'dasher' && b.state === 'charge')) continue;
       const fa = a.freezeT > 0, fb = b.freezeT > 0;
       if (fa && fb) continue;
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = (a.r + b.r) * 0.95;
@@ -312,7 +328,7 @@
 
   // Shared body paint for hit flash / charged glow; pathFn adds commands after beginPath.
   function drawShape(e, pathFn, charged) {
-    const pal = WH.pal(e.blue);
+    const pal = palFor(e);
     ctx.beginPath();
     pathFn(e.r);
     if (charged) {
@@ -364,6 +380,6 @@
   WH.entity = {
     makeEntity, updateEntity, separateEntities, drawEntity, drawPending,
     drawPendingOutline, drawShape, killEntity, knockback, nearestRed, nearestBlue,
-    hurtBlue, hurtRed, healBlue, commanderAura
+    hurtBlue, hurtRed, healBlue, commanderAura, pal: palFor, healthSat
   };
 })();

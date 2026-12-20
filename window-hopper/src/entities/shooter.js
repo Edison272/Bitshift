@@ -19,7 +19,7 @@
 
   // Small rectangle protruding from the body in the attack direction.
   function drawGun(e) {
-    const r = e.r, gw = r * 0.95, gh = r * 0.4, gx = r * 0.55, pal = WH.pal(e.blue);
+    const r = e.r, gw = r * 0.95, gh = r * 0.4, gx = r * 0.55, pal = WH.entity.pal(e);
     ctx.save();
     ctx.rotate(e.ang);
     ctx.fillStyle = pal.body;

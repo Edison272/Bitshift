@@ -1,6 +1,6 @@
 /* game.js — owns reset(), the per-frame update order, mode handling (select
- * expand/shrink and death pause/spiral collapse), canvas resize/rescaling,
- * the main rAF loop and boot order.
+ * expand/shrink and death pause/spiral collapse), dev-tools pause gating,
+ * canvas resize/rescaling, the main rAF loop and boot order.
  * Reads: WH.G, WH.CFG, WH.dom, WH.COL, all system/entity modules.
  * Exposes: WH.game { reset, update, draw, resize, select, toSelect, deathPlace,
  * withSpiral } and starts the loop on load.
@@ -20,13 +20,16 @@
     G.t = 0; G.stranded = 0; G.kills = 0; G.spawnT = 1.5; G.edgeT = 1.5; G.gunnerT = CFG.gunnerEvery; G.lastBlink = -9; G.dashBuf = 0;
     G.capHeld = false; G.deathT = 0;
     G.lvl = 1; G.xp = 0; G.need = CFG.xpFirstLevel; G.picks = 0; G.options = []; G.shake = 0;
-    G.U = { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, slow: 0, regen: 0, extraDashRate: 0, allyHp: 0, allyHaste: 0, necroLife: 0, allyCount: 0, allyTier: 0, knightSize: 0, n: {} };
+    G.U = { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, slow: 0, regen: 0, momentum: 0, allyHp: 0, allyHaste: 0, necroLife: 0, allyCount: 0, allyTier: 0, atkSize: 0, n: {} };
     const sh = WH.shifters.current();
+    G.abilityT = WH.windows.abilityCooldown();                 // first window ability after one full cooldown
     if (sh.startingUpgrades) {
       for (const k of Object.keys(sh.startingUpgrades)) G.U[k] = sh.startingUpgrades[k];
       for (const k of Object.keys(sh.startingUpgrades)) G.U.n[k] = sh.startingUpgrades[k];
     }
+    G.dev = { open: false, hidden: false };
     WH.xp.hideOverlay();
+    if (WH.devtools) WH.devtools.render();
     WH.player.reset();                                        // reset first so placement sees full health
     const cw = G.W / 3, ch = G.H / 3;
     G.wins.push(WH.windows.make(G.W / 2 - cw / 2, G.H / 2 - ch / 2, cw, ch, 'live', 0, 9));
@@ -47,6 +50,7 @@
     WH.difficulty.updateCap();
     WH.windows.update(dt);
     WH.windows.updateSpawnTimer(dt, k);
+    WH.windows.updateAbility(dt);
     WH.player.update(dt);
     if (G.mode === 'over') return;
     WH.spawner.update(dt, k);
@@ -211,6 +215,7 @@
   }
 
   function init() {
+    WH.devtools.init();
     WH.input.init();
     window.addEventListener('resize', resize);
     resize();
@@ -220,7 +225,7 @@
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       tickSelect(dt);
-      if (G.mode === 'play') update(dt);
+      if (G.mode === 'play' && !WH.devtools.isOpen()) update(dt);
       else if (G.mode === 'over') updateOver(dt);
       draw();
       WH.hud.update();

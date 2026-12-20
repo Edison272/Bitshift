@@ -1,10 +1,11 @@
 /* gunner.js — owns the Gunner miniboss type ('gunner'): a 1.5x-size minigun
  * variant (half the old 3x size) that slowly drifts while preferring the map
  * center. Not counted toward the regular red-entity cap. Every attack it
- * rotates to a random direction over 1s while a 2s holographic 45-degree
- * telegraph shows a full-length 15%-opacity cone and a 50%-opacity cone
- * expanding to match it. It then fires for 3s (23 30%-larger oval, 3x-speed
- * bullets every 0.2/1.5s inside the 45-degree arc). Draw/pending/overlay.
+ * rotates to face its nearest blue target (the player when no blue unit is
+ * closer) over 1s while a 2s holographic 45-degree telegraph shows a
+ * full-length 15%-opacity cone and a 50%-opacity cone expanding to match it.
+ * It then fires for 3s (23 30%-larger oval, 3x-speed bullets every 0.2/1.5s
+ * inside the 45-degree arc). Draw/pending/overlay.
  * Reads: WH.G { P, W, H, S }, WH.CFG, WH.util, WH.dom.ctx, WH.projectiles,
  *        WH.entity helpers.
  * Exposes: registers WH.entityTypes.gunner (with drawBeam telegraph hook).
@@ -18,10 +19,12 @@
   const ctx = WH.dom.ctx;
   const COL = WH.COL;
 
-  function beginAim(e) {
+  function beginAim(e, target) {
     e.state = 'aim'; e.st = 0;
     e.aimFrom = e.ang;
-    e.aimDelta = wrap(Math.random() * TAU - e.ang);
+    e.aimDelta = target
+      ? wrap(Math.atan2(target.y - e.y, target.x - e.x) - e.ang)
+      : 0;
   }
 
   // Filled 45-degree holographic sector centered on the +x aiming direction.
@@ -58,7 +61,7 @@
   // thin mid clamp as wide as a barrel, and a slightly thicker base clamp
   // between the barrels and the circle. Palette comes from the entity faction.
   function drawGun(e) {
-    const r = e.r, pal = WH.pal(e.blue);
+    const r = e.r, pal = WH.entity.pal(e);
     const body = e.hit > 0 ? '#fff' : pal.body;
     const edge = e.hit > 0 ? pal.glow : pal.edge;
     const lw = Math.max(2, r * 0.05);
@@ -86,7 +89,7 @@
     excludeCap: true,                                          // miniboss: never counted toward the regular red-entity cap
 
     update(e, dt, frame) {
-      const { ready, spd, ux, uy } = frame;
+      const { ready, spd, ux, uy, target } = frame;
       const S = G.S;
       const cx = G.W / 2, cy = G.H / 2, centerR = CFG.gunnerCenterRadius * S;
       const ox = e.x - cx, oy = e.y - cy, od = Math.hypot(ox, oy) || 1;
@@ -103,7 +106,7 @@
 
       if (e.state === 'chase') {
         e.dcd -= dt;
-        if (ready && e.dcd <= 0) beginAim(e);
+        if (ready && e.dcd <= 0) beginAim(e, target);
       } else if (e.state === 'aim') {
         e.st += dt;
         const p = Math.min(1, e.st / CFG.gunnerTurn);           // rotate during the first second
@@ -121,7 +124,7 @@
           e.shotN++;
           e.shootT += CFG.gunnerShotEvery;
         }
-        if (e.st >= CFG.gunnerFireTime) beginAim(e);
+        if (e.st >= CFG.gunnerFireTime) beginAim(e, target);
       }
     },
 

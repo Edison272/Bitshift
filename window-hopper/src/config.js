@@ -26,7 +26,11 @@
     helpHeal: 2,                                               // heal buff amount (also heals Commander reinforcements in the rect)
     helpXp: 2,                                                 // Bonus XP window grant
     healPlusMin: 0.26, healPlusMax: 0.65, healPlusCount: 1,    // one fully solid heal plus per heal; 30% larger size range (Units)
-    helperWeights: { heal: 1, bonusXp: 1, extraDash: 0.8, reinforce: 0.8, haste: 0.8 },
+    helperWeights: { heal: 1, bonusXp: 1 },
+    // character window abilities: spawned as new helpful windows on a cooldown
+    // instead of being rolled randomly (default Heal/Bonus XP windows stay random)
+    abilityCooldowns: { extraDash: 5, haste: 6, reinforce: 7.5 }, // all ability cooldowns halved
+    abilityWindowLife: 10,                                    // seconds an ability window stays on the map
     shieldRadiusMult: 4,                                       // shield ring radius vs player radius; also shield-break knockback distance (legacy)
     hasteSpeedMult: 1.35, hasteDuration: 3,                   // +35% attack speed for 3s after entering a Gunner Haste window
     freezeDuration: 3,                                         // legacy freeze duration
@@ -38,6 +42,7 @@
     shifters: {
       vanillaHpBonus: 1, vanillaXpMult: 1.1,
       speedrunnerSpeedMult: 1.25, speedrunnerHpMod: -1,
+      speedrunnerAbilityCdStep: 0.15,                          // -15% Extra Dash window cooldown per Momentum windows stack
       necroFireRateMult: 0.75,                                 // Necromancer additional -25% attack speed
       necroHomeTurn: 1.0,                                      // radians/sec homing turn rate (reduced 50%)
       necroSpreadDeg: 5, necroShotLife: 0.75,                  // Necromancer bullet spread / lifetime (seconds)
@@ -47,12 +52,11 @@
       commanderFireSlowMult: 1.5,                              // attacks 50% slower (no bullet-size buff)
       commanderAuraRadius: 4, commanderAuraHeal: 1 / 3,        // proximity aura radius (Units), heals ~1 HP / 3s
       commanderCountStep: 1,                                   // +1 reinforcement per count upgrade
-      speedrunnerDashRateStep: 0.5,                            // +50% Extra Dash window weight per Speedrunner upgrade stack
       gunnerFireRateMult: 0.9,                                 // Gunner additional -10% attack speed
       gunnerHeavyEvery: 5, gunnerHeavyDmgMult: 2.5, gunnerHeavyRadius: 2, gunnerHeavyKnockback: 1.5, // AoE radius/knockback in Units
       knightHpBonus: 2, knightFireRateMult: 0.5,               // Knight attacks 50% slower
-      knightSizeMult: 1.3,                                     // Knight hitbox/entity size and dash-attack reach +30% (1:1 with size)
-      knightAoeRadius: 1.4, knightAoeStep: 0.25, knightKnockback: 1.5, // AoE base radius (Units), +25% radius per size upgrade stack
+      knightSizeMult: 1.3,                                     // Knight hitbox/entity size (dash-attack reach scales with player radius for everyone)
+      knightAoeRadius: 1.4, knightKnockback: 1.5,              // AoE base radius (Units)
       knightDmgMult: 1
     },
     // death / selection transitions (seconds; dying sequence doubled)
@@ -60,13 +64,16 @@
     // player
     walk: 11, slowMult: 0.3,
     playerR: 0.34 * 1.5,                                       // player circle radius in S (50% larger)
-    playerOutline: 2.5 * 0.5,                                  // white outline is 50% thinner
+    playerOutline: 2.5,                                        // 2x thicker binary outline: white with a full dash charge, dark otherwise
     pointerTri: 0.2 * 2.75,                                    // aim arrow reference scale (width is half its base)
     pointerArcWidth: 2.5 * 0.5,                                // aim arc is 0.5x as thick
     pointerDist: 2.2,                                          // aim arc radius multiplier (slightly farther out)
     glowR: 2.0, glowAlpha: 0.36,                               // weaker, smaller passive glow gradient
-    dashLen: 5.25, dashTime: 0.052 / 1.25 + 0.2, dashCooldown: 0.55 * 2.2, // base duration +0.2s, -25% distance, +120% cooldown
-    dashRangeMult: 2.5,                                        // merged dash strike/knockback reach once dashAtk is owned (x player radius)
+    dashLen: 5.25 * 1.1, dashTime: 0.052 / 1.25 + 0.2, dashCooldown: 0.55 * 2.2, // 10% longer dash; cooldown = seconds to regenerate one dash charge
+    dashCharges: 1,                                            // default stamina segments; Speedrunner starts with 2
+    dashRangeFrac: 0.6,                                        // dash strike/knockback reach = 0.6x current dash distance once dashAtk is owned
+    dashLegacyMult: 0.4 / (0.34 * 1.5),                        // short dash reach without dashAtk (x player radius, same as old 0.4S)
+    attackSizeStep: 0.25,                                      // +25% size for every player attack per Expanded impact stack
     playerKbRate: 12,                                          // fraction per second of queued player knockback applied
     pGhost: 0.6, tGhost: 1.0, ghostLife: 0.35,                // afterimage spacing (arrow-lengths) and fade time
     hp: 3, invuln: 1.2,                                        // all starting HP reduced by 2 from old base 5
@@ -74,7 +81,7 @@
     spreadDeg: 20, spreadArcFrac: 0.2,                        // default 20 degree bullet spread; arc = 20% of a semicircle
     regenEvery: 8, regenStep: 0.8, regenMin: 2.5,             // regen heal interval; each extra stack shortens it
     // xp: fixed per-type XP drops reduced 10% overall, then scaled 1x -> 2x over xpScaleSeconds (2 minutes)
-    xpDrop: { crawler: 1, dasher: 2, shooter: 2, akimbo: 3, beamer: 4, gunner: 15 },
+    xpDrop: { crawler: 1, dasher: 2, shooter: 2, strafer: 3, beamer: 4, gunner: 15 },
     xpDropMult: 0.9,                                          // all red-entity XP drops reduced by 10%
     xpScaleSeconds: 120, xpFirstLevel: 3, xpPerLevel: 2,
     upgradeChoices: 6,                                        // cards offered per level-up
@@ -84,7 +91,7 @@
     capStart: 5 * 1.5, capEnd: 20 * 1.5, capReleaseFrac: 0.6, // red-entity cap +50%: 7.5 -> 30; hysteresis: stop regular spawns at cap, resume below 60% of cap
     edgeStart: 3.5, edgeEnd: 1.1, edgeTele: 1.1,
     speedGain: 0.35, shootGain: 0.4, hpGain: 0.6,             // extra intensity at full ramp
-    redShotR: 0.28 * 0.7, redShotHitR: 0.35,                  // red shooter/akimbo bullets are 30% smaller
+    redShotR: 0.28 * 0.7, redShotHitR: 0.35,                  // red shooter/strafer bullets are 30% smaller
     slowTime: 2.5, slowBase: 0.3, slowPerStack: 0.15, slowMax: 0.7, // bullet slow effect
     dashDmg: 1, dashKbSpeed: 18, dashKbDecay: 10,             // dash attack damage / knockback impulse
     // crawler (slow contact grunt)
@@ -94,15 +101,19 @@
     shooterHp: 5, shooterSpeed: 3, shooterRange: 12 * 1.35, shooterShootEvery: [1.5, 1.5], // base: 1 shot per 1.5s
     bulletSpeed: 7, strafeSpeed: 4,
     shooterCloseRate: 1.5, shooterCloseRange: 7,              // +50% attack speed inside this range (S)
-    // akimbo (dual-gun strafing shooter variant)
-    akimboHp: 5, akimboSpeed: 3, akimboRange: 12, akimboStrafeRange: 7,
-    akimboGunOffset: 0.46, akimboGunGx: 0.45, akimboGunLen: 0.68 * 2, akimboGunW: 0.32, // gun length doubled
-    akimboBurst: 2, akimboEvery: 2.5, akimboBurstGap: 0.3,    // 2 bullets, 0.3s apart, every 2.5s
-    akimboCloseBurst: 4, akimboCloseEvery: 1.5,               // inside strafe range: 4 bullets every 1.5s
+    // strafer (dual-gun strafing shooter variant)
+    straferHp: 5, straferSpeed: 3, straferRange: 12, straferStrafeRange: 7,
+    straferGunOffset: 0.46, straferGunGx: 0.45, straferGunLen: 0.68 * 2, straferGunW: 0.32, // gun length doubled
+    straferBurst: 2, straferEvery: 2.5, straferBurstGap: 0.3,    // 2 bullets, 0.3s apart, every 2.5s
+    straferCloseBurst: 4, straferCloseEvery: 1.5,               // inside strafe range: 4 bullets every 1.5s
     closeStrafeRate: 1, closeStrafeSpeed: 1.5,                // up close: faster and more frequent strafing
     // dasher
-    dasherHp: 4, dasherSpeed: 4.5, dasherRange: 20, chargeTime: 0.75, dasherDashSpeed: 26, dasherDashTime: 0.45,
-    recover: 0.6, dasherDashCdRange: [1.8, 2.6],
+    dasherHp: 4, dasherSpeed: 4.5, chargeTime: 0.75, dasherDashSpeed: 33.8, dasherDashTime: 0.25, // +30% total dash travel; charge when target is within half of it
+    dasherTurnMin: 1.1, dasherTurnMax: 1.6,                   // post-dash steering/turn-back duration (seconds)
+    dasherRecoverSpeedMult: 0.6,                              // post-dash recover end speed vs. normal chase speed
+    dasherDecelRateMult: 1.6,                                 // post-dash deceleration rate (+60%)
+    dasherChaseRamp: 1.5,                                     // seconds to accelerate from recover speed back to chase speed
+    dasherDashCdRange: [1.8, 2.6],
     // beamer
     beamerMax: 2,                                             // at most 2 alive or pending
     beamerHp: 8, beamerSpeed: 2.2, beamerKeep: 8,
@@ -118,7 +129,7 @@
     gunnerShotLong: 0.27 * 1.3, gunnerShotShort: 0.15 * 1.3,  // 30% larger oval shots
     gunnerMuzzle: 2.6,
     // level-based red spawn chances
-    spawnDasherChance: 0.35, spawnShooterChance: 0.25, spawnBeamerChance: 0.15, spawnAkimboChance: 0.15
+    spawnDasherChance: 0.35, spawnShooterChance: 0.25, spawnBeamerChance: 0.15, spawnStraferChance: 0.15
   };
 
   WH.CFG = CFG;

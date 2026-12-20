@@ -17,8 +17,7 @@
   const ctx = WH.dom.ctx;
   const COL = WH.COL;
 
-  function drawArm(x, y, r, touching, blue) {
-    const pal = WH.pal(blue);
+  function drawArm(x, y, r, touching, pal) {
     ctx.save();
     if (touching) { ctx.shadowColor = pal.glow; ctx.shadowBlur = G.S * 1.2; }
     ctx.beginPath(); ctx.arc(x, y, r, 0, TAU);
@@ -54,8 +53,9 @@
       const swing = Math.cos(phase) * e.r * CFG.crawlerArmSwing;
       const off = e.r * CFG.crawlerArmOffset;
       const ar = e.r * CFG.crawlerArmRadius;
-      drawArm(swing, -off, ar, e.touching, e.blue);
-      drawArm(-swing, off, ar, e.touching, e.blue);
+      const pal = WH.entity.pal(e);
+      drawArm(swing, -off, ar, e.touching, pal);
+      drawArm(-swing, off, ar, e.touching, pal);
       WH.entity.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), !!e.touching);
     },
 

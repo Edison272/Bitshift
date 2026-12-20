@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Window Hopper</title>
-<meta name="claude:search" content="Top-down 2D arcade shooter prototype with roguelite level-ups. Choose a Shifter (Vanilla, Speedrunner, Necromancer, Commander, Gunner, Knight) before play. The selection screen is a gray window: choose a Shifter, select with click or 1-6, and it shrinks away over 0.5s. On death, the game freezes for 1s, all game elements individually spiral into the center in x/y while shrinking over 2s, then the selection screen expands back in over 0.7s; R also returns to selection immediately. Move a blue circle with WASD, dash with space between gray windows, and aim with the mouse. Red crawler, dasher, shooter, akimbo, beamer entities and a periodic Gunner miniboss spawn from the screen edges or drop in through red windows. Each entity type can belong to either color faction (red or blue). Red entities target the nearest blue entity (player or blue unit); blue entities target the nearest red entity. Chance-based teal helpful windows roll from the selected Shifter's pool: default Heal (+2 HP, plus one fully solid white-centered, colored-outline plus particle in the healed entity's color) and Bonus XP, plus Speedrunner Extra Dash (refresh dash, more common with its exclusive upgrade), Gunner Haste (+35% attack speed for 3s), and Commander Reinforcements (2-3 blue crawlers at 75% base stats); consumed helpers revert to gray. Shifters have unique attacks, helper windows, and upgrades (Knight: 50% slower, 1.4-Unit AoE, 30% larger hitbox and dash reach; Speedrunner: +50% Extra Dash window weight per stack). Expiring bullets emit larger, 25%-further-apart non-glowing white/blue particles. Red-entity kills drop fixed per-type XP reduced 10% and scaled 1x-2x over two minutes; each level up offers six upgrades. The HUD shows the selected Shifter and the eligible red-entity count against the cap (+50%).">
+<meta name="claude:search" content="Top-down 2D arcade shooter prototype with roguelite level-ups. Choose a Shifter (Vanilla, Speedrunner, Necromancer, Commander, Gunner, Knight) before play. The selection screen is a gray window: choose a Shifter, select with click or 1-6, and it shrinks away over 0.5s. On death, the game freezes for 1s, all game elements individually spiral into the center in x/y while shrinking over 2s, then the selection screen expands back in over 0.7s; R also returns to selection immediately. Move a blue circle with WASD, dash with space between gray windows, and aim with the mouse. Dashes spend a stamina pool shown as a solid-blue segmented bar directly above the XP bar with thick segment dividers; the player outline is white while a full dash charge is available and dark otherwise (never gray), and Speedrunner holds two dash charges. Dashers charge only when within half of their 30%-longer dash travel, curve while steering back after a dash, decelerate rapidly to a slow recovery speed, bounce off arena walls to chase at recovery speed for the rest of recovery, then accelerate back to chase speed. Hit spill particles are 60% larger and shrink/fade to nothing. Red crawler, dasher, shooter, strafer, beamer entities and a periodic Gunner miniboss spawn from the screen edges or drop in through red windows. Each entity type can belong to either color faction (red or blue). Red entities target the nearest blue entity (player or blue unit); blue entities target the nearest red entity. Chance-based teal helpful windows roll default Heal (+2 HP, plus one fully solid white-centered, colored-outline plus particle in the healed entity's color) and Bonus XP; each Shifter's special window ability is instead created as a new teal window on its cooldown (Speedrunner Extra Dash every 5s and fully refills stamina, Gunner Haste every 6s for +35% attack speed for 3s, Commander Reinforcements every 7.5s for 2-3 blue crawlers at 75% base stats); consumed helpers revert to gray. Shifters have unique attacks and upgrades (Knight: 50% slower, 1.4-Unit AoE, 30% larger hitbox; Speedrunner: Extra Dash cooldown -15% per stack). Expanded impact is a universal player attack-size upgrade; dash reach scales with player hitbox radius for every Shifter. Damaged entities lose saturation (15% at 0 HP) and leak solid colored particles when hit. Expiring bullets emit larger, 25%-further-apart non-glowing white/blue particles. Enemy kills drop fixed per-type XP reduced 10% and scaled 1x-2x over two minutes; each level up offers six upgrades. The HUD shows the selected Shifter and the eligible enemy count against the cap (+50%), with a large HP readout at the top right.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
 <style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <style>
-  /* Layout: full-bleed canvas, HUD top-left, golden XP bar bottom-center, upgrade picker as a centered overlay. Single dark look by design. */
+  /* Layout: full-bleed canvas, HUD top-left, XP bar and segmented stamina bar bottom-center, upgrade picker as a centered overlay. Single dark look by design. */
   :root {
     --bg: #000;
     --ink: #e9ebef;
@@ -46,15 +46,26 @@
     display: flex; flex-wrap: wrap; gap: 4px 22px; align-items: baseline;
     padding-top: 12px;
     padding-left: max(16px, env(safe-area-inset-left, 0px));
-    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-right: max(170px, env(safe-area-inset-right, 0px));
     font: 12px var(--mono); color: var(--dim); pointer-events: none;
     font-variant-numeric: tabular-nums;
+  }
+  .hp-panel {
+    position: absolute; top: 10px; right: max(16px, env(safe-area-inset-right, 0px));
+    display: flex; align-items: baseline; gap: 10px;
+    font: 700 38px var(--display); letter-spacing: .04em;
+    color: var(--ink); pointer-events: none; font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 18px rgba(106, 160, 255, .35);
+  }
+  .hp-panel .lab {
+    text-transform: uppercase; letter-spacing: .1em;
+    font: 700 13px var(--mono); color: var(--accent);
   }
   .hud .name { font: 700 13px var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
   .hud .lab { text-transform: uppercase; letter-spacing: .08em; font-size: 10px; margin-right: 6px; }
   .hud .val { color: var(--ink); }
   .hint {
-    position: absolute; bottom: 58px; left: 50%; transform: translateX(-50%);
+    position: absolute; bottom: 74px; left: 50%; transform: translateX(-50%);
     max-width: calc(100% - 32px); text-align: center;
     padding: 7px 12px; border: 1px solid #2a2d33; border-radius: 6px;
     background: rgba(0,0,0,.65); font: 12px var(--mono); color: var(--dim);
@@ -70,6 +81,17 @@
     pointer-events: none;
   }
   .xp-lab { font: 700 13px var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--gold); }
+  .stamina-track {
+    position: relative; width: 100%; height: 8px; border-radius: 3px;
+    background: #071226; border: 1px solid #21457d; overflow: hidden;
+  }
+  .stamina-fill {
+    height: 100%; width: 100%;
+    background: #2f7bff;
+    box-shadow: 0 0 8px rgba(106, 160, 255, .7);
+  }
+  .stamina-segs { position: absolute; inset: 0; pointer-events: none; }
+  .stamina-segs i { position: absolute; top: 0; bottom: 0; width: 10px; margin-left: -5px; background: rgba(0, 0, 0, .75); }
   .xp-track { width: 100%; height: 9px; border-radius: 3px; background: #1a1405; border: 1px solid #4d3b0e; overflow: hidden; }
   .xp-fill {
     height: 100%; width: 0;
@@ -149,6 +171,62 @@
     .select-win { max-height: 100%; }
     .shifter-card { width: 100%; max-width: 420px; }
   }
+
+  .devtools {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+    background: rgba(0, 0, 0, .74); cursor: default;
+  }
+  .dev-win, .dev-win * { box-sizing: border-box; }
+  .dev-win {
+    width: min(780px, 100%); height: min(620px, calc(100% - 8px));
+    display: flex; flex-direction: column; overflow: hidden;
+    background: var(--win); color: #14161a;
+    border: 1px solid var(--win-edge); border-radius: 2px;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 22px 70px rgba(0, 0, 0, .65);
+  }
+  .dev-bar {
+    flex: 0 0 auto;
+    display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 10px;
+    background: var(--win-bar); border-bottom: 1px solid var(--win-edge);
+    color: #20242a; font: 700 13px var(--display); letter-spacing: .07em; text-transform: uppercase;
+  }
+  .dev-body {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--win);
+    scrollbar-width: thin; scrollbar-color: var(--win-edge) var(--win);
+  }
+  .dev-body::-webkit-scrollbar { width: 12px; }
+  .dev-body::-webkit-scrollbar-track { background: var(--win); border-left: 1px solid var(--win-edge); }
+  .dev-body::-webkit-scrollbar-thumb { background: var(--win-edge); border: 3px solid var(--win); border-radius: 6px; }
+  .dev-label { font: 700 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: #454b54; }
+  .dev-btn {
+    padding: 10px 12px; border: 1px solid var(--win-edge); border-radius: 3px;
+    background: #e4e7ea; color: #14161a; font: 700 13px var(--display);
+    letter-spacing: .02em; text-align: left; cursor: pointer;
+  }
+  .dev-btn:hover, .dev-btn:focus-visible { border-color: #20242a; outline: none; box-shadow: 0 0 0 2px rgba(106, 160, 255, .45); }
+  .dev-btn.warn { border-color: var(--rwin-edge); color: #7e2b30; }
+  .dev-summon { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .dev-summon .dev-btn { text-align: center; }
+  .dev-sub { font: 11px var(--mono); color: #454b54; text-align: center; }
+  .dev-show {
+    position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+    display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+    cursor: default;
+  }
+  .dev-show-btn {
+    padding: 20px 28px 20px 20px; border: 2px solid var(--accent); border-left: 0; border-radius: 0 8px 8px 0;
+    background: rgba(10, 20, 36, .92); color: var(--ink);
+    font: 700 24px var(--display); letter-spacing: .06em; text-transform: uppercase; cursor: pointer;
+    box-shadow: 0 0 18px rgba(0, 0, 0, .5);
+  }
+  .dev-show-btn:hover, .dev-show-btn:focus-visible { box-shadow: 0 0 24px rgba(106, 160, 255, .65); outline: none; }
+  .dev-show-sub {
+    padding: 4px 12px 4px 10px; background: rgba(10, 20, 36, .85); border-radius: 0 4px 4px 0;
+    font: 12px var(--mono); color: var(--dim);
+  }
 </style>
 </head><body>
 <div id="stage" tabindex="0">
@@ -157,15 +235,16 @@
     <span class="name">Window Hopper</span>
     <span><span class="lab">Shifter</span><span class="val" id="hShifter">Vanilla</span></span>
     <span><span class="lab">Time</span><span class="val" id="hTime">0:00</span></span>
-    <span><span class="lab">HP</span><span class="val" id="hHp">3</span></span>
     <span><span class="lab">Kills</span><span class="val" id="hKills">0</span></span>
     <span><span class="lab">Windows</span><span class="val" id="hWin">0</span></span>
-    <span><span class="lab">Red Entities</span><span class="val" id="hCap">0 / 8</span></span>
+    <span><span class="lab">Enemies</span><span class="val" id="hCap">0 / 8</span></span>
     <span><span class="lab">Stranded</span><span class="val" id="hStr">0.0s</span></span>
   </div>
+  <div class="hp-panel"><span class="lab">HP</span><span class="val" id="hHp">3 / 3</span></div>
   <div class="hint ready" id="hint">Click or press any key to start</div>
   <div class="xp">
     <div class="xp-lab" id="xpLab">Lvl 1</div>
+    <div class="stamina-track" id="staminaBar" aria-label="Stamina"><div class="stamina-fill" id="staminaFill"></div><div class="stamina-segs" id="staminaSegs"></div></div>
     <div class="xp-track"><div class="xp-fill" id="xpFill"></div></div>
   </div>
   <div class="levelup" id="lv" hidden>
@@ -184,6 +263,25 @@
         <div class="select-sub">Click a Shifter or press 1 - 6 · R returns here anytime</div>
       </div>
     </div>
+  </div>
+  <div class="devtools" id="devtools" hidden>
+    <div class="dev-win">
+      <div class="dev-bar">
+        <span class="win-dots"><i></i><i></i><i></i></span>
+        <span>Developer Tools</span>
+      </div>
+      <div class="dev-body">
+        <button class="dev-btn" id="devHide">Hide dev tools</button>
+        <button class="dev-btn warn" id="devClear">Clear all enemies</button>
+        <div class="dev-label">Summon enemy</div>
+        <div class="dev-summon" id="devSummon"></div>
+        <div class="dev-sub">Paused · G closes dev tools &amp; resumes</div>
+      </div>
+    </div>
+  </div>
+  <div class="dev-show" id="devShow" hidden>
+    <button class="dev-show-btn" id="devShowBtn">Show dev tools</button>
+    <div class="dev-show-sub">Paused · G resumes the game</div>
   </div>
 </div>
 
@@ -218,7 +316,11 @@
     helpHeal: 2,                                               // heal buff amount (also heals Commander reinforcements in the rect)
     helpXp: 2,                                                 // Bonus XP window grant
     healPlusMin: 0.26, healPlusMax: 0.65, healPlusCount: 1,    // one fully solid heal plus per heal; 30% larger size range (Units)
-    helperWeights: { heal: 1, bonusXp: 1, extraDash: 0.8, reinforce: 0.8, haste: 0.8 },
+    helperWeights: { heal: 1, bonusXp: 1 },
+    // character window abilities: spawned as new helpful windows on a cooldown
+    // instead of being rolled randomly (default Heal/Bonus XP windows stay random)
+    abilityCooldowns: { extraDash: 5, haste: 6, reinforce: 7.5 }, // all ability cooldowns halved
+    abilityWindowLife: 10,                                    // seconds an ability window stays on the map
     shieldRadiusMult: 4,                                       // shield ring radius vs player radius; also shield-break knockback distance (legacy)
     hasteSpeedMult: 1.35, hasteDuration: 3,                   // +35% attack speed for 3s after entering a Gunner Haste window
     freezeDuration: 3,                                         // legacy freeze duration
@@ -230,6 +332,7 @@
     shifters: {
       vanillaHpBonus: 1, vanillaXpMult: 1.1,
       speedrunnerSpeedMult: 1.25, speedrunnerHpMod: -1,
+      speedrunnerAbilityCdStep: 0.15,                          // -15% Extra Dash window cooldown per Momentum windows stack
       necroFireRateMult: 0.75,                                 // Necromancer additional -25% attack speed
       necroHomeTurn: 1.0,                                      // radians/sec homing turn rate (reduced 50%)
       necroSpreadDeg: 5, necroShotLife: 0.75,                  // Necromancer bullet spread / lifetime (seconds)
@@ -239,12 +342,11 @@
       commanderFireSlowMult: 1.5,                              // attacks 50% slower (no bullet-size buff)
       commanderAuraRadius: 4, commanderAuraHeal: 1 / 3,        // proximity aura radius (Units), heals ~1 HP / 3s
       commanderCountStep: 1,                                   // +1 reinforcement per count upgrade
-      speedrunnerDashRateStep: 0.5,                            // +50% Extra Dash window weight per Speedrunner upgrade stack
       gunnerFireRateMult: 0.9,                                 // Gunner additional -10% attack speed
       gunnerHeavyEvery: 5, gunnerHeavyDmgMult: 2.5, gunnerHeavyRadius: 2, gunnerHeavyKnockback: 1.5, // AoE radius/knockback in Units
       knightHpBonus: 2, knightFireRateMult: 0.5,               // Knight attacks 50% slower
-      knightSizeMult: 1.3,                                     // Knight hitbox/entity size and dash-attack reach +30% (1:1 with size)
-      knightAoeRadius: 1.4, knightAoeStep: 0.25, knightKnockback: 1.5, // AoE base radius (Units), +25% radius per size upgrade stack
+      knightSizeMult: 1.3,                                     // Knight hitbox/entity size (dash-attack reach scales with player radius for everyone)
+      knightAoeRadius: 1.4, knightKnockback: 1.5,              // AoE base radius (Units)
       knightDmgMult: 1
     },
     // death / selection transitions (seconds; dying sequence doubled)
@@ -252,13 +354,16 @@
     // player
     walk: 11, slowMult: 0.3,
     playerR: 0.34 * 1.5,                                       // player circle radius in S (50% larger)
-    playerOutline: 2.5 * 0.5,                                  // white outline is 50% thinner
+    playerOutline: 2.5,                                        // 2x thicker binary outline: white with a full dash charge, dark otherwise
     pointerTri: 0.2 * 2.75,                                    // aim arrow reference scale (width is half its base)
     pointerArcWidth: 2.5 * 0.5,                                // aim arc is 0.5x as thick
     pointerDist: 2.2,                                          // aim arc radius multiplier (slightly farther out)
     glowR: 2.0, glowAlpha: 0.36,                               // weaker, smaller passive glow gradient
-    dashLen: 5.25, dashTime: 0.052 / 1.25 + 0.2, dashCooldown: 0.55 * 2.2, // base duration +0.2s, -25% distance, +120% cooldown
-    dashRangeMult: 2.5,                                        // merged dash strike/knockback reach once dashAtk is owned (x player radius)
+    dashLen: 5.25 * 1.1, dashTime: 0.052 / 1.25 + 0.2, dashCooldown: 0.55 * 2.2, // 10% longer dash; cooldown = seconds to regenerate one dash charge
+    dashCharges: 1,                                            // default stamina segments; Speedrunner starts with 2
+    dashRangeFrac: 0.6,                                        // dash strike/knockback reach = 0.6x current dash distance once dashAtk is owned
+    dashLegacyMult: 0.4 / (0.34 * 1.5),                        // short dash reach without dashAtk (x player radius, same as old 0.4S)
+    attackSizeStep: 0.25,                                      // +25% size for every player attack per Expanded impact stack
     playerKbRate: 12,                                          // fraction per second of queued player knockback applied
     pGhost: 0.6, tGhost: 1.0, ghostLife: 0.35,                // afterimage spacing (arrow-lengths) and fade time
     hp: 3, invuln: 1.2,                                        // all starting HP reduced by 2 from old base 5
@@ -266,7 +371,7 @@
     spreadDeg: 20, spreadArcFrac: 0.2,                        // default 20 degree bullet spread; arc = 20% of a semicircle
     regenEvery: 8, regenStep: 0.8, regenMin: 2.5,             // regen heal interval; each extra stack shortens it
     // xp: fixed per-type XP drops reduced 10% overall, then scaled 1x -> 2x over xpScaleSeconds (2 minutes)
-    xpDrop: { crawler: 1, dasher: 2, shooter: 2, akimbo: 3, beamer: 4, gunner: 15 },
+    xpDrop: { crawler: 1, dasher: 2, shooter: 2, strafer: 3, beamer: 4, gunner: 15 },
     xpDropMult: 0.9,                                          // all red-entity XP drops reduced by 10%
     xpScaleSeconds: 120, xpFirstLevel: 3, xpPerLevel: 2,
     upgradeChoices: 6,                                        // cards offered per level-up
@@ -276,7 +381,7 @@
     capStart: 5 * 1.5, capEnd: 20 * 1.5, capReleaseFrac: 0.6, // red-entity cap +50%: 7.5 -> 30; hysteresis: stop regular spawns at cap, resume below 60% of cap
     edgeStart: 3.5, edgeEnd: 1.1, edgeTele: 1.1,
     speedGain: 0.35, shootGain: 0.4, hpGain: 0.6,             // extra intensity at full ramp
-    redShotR: 0.28 * 0.7, redShotHitR: 0.35,                  // red shooter/akimbo bullets are 30% smaller
+    redShotR: 0.28 * 0.7, redShotHitR: 0.35,                  // red shooter/strafer bullets are 30% smaller
     slowTime: 2.5, slowBase: 0.3, slowPerStack: 0.15, slowMax: 0.7, // bullet slow effect
     dashDmg: 1, dashKbSpeed: 18, dashKbDecay: 10,             // dash attack damage / knockback impulse
     // crawler (slow contact grunt)
@@ -286,15 +391,19 @@
     shooterHp: 5, shooterSpeed: 3, shooterRange: 12 * 1.35, shooterShootEvery: [1.5, 1.5], // base: 1 shot per 1.5s
     bulletSpeed: 7, strafeSpeed: 4,
     shooterCloseRate: 1.5, shooterCloseRange: 7,              // +50% attack speed inside this range (S)
-    // akimbo (dual-gun strafing shooter variant)
-    akimboHp: 5, akimboSpeed: 3, akimboRange: 12, akimboStrafeRange: 7,
-    akimboGunOffset: 0.46, akimboGunGx: 0.45, akimboGunLen: 0.68 * 2, akimboGunW: 0.32, // gun length doubled
-    akimboBurst: 2, akimboEvery: 2.5, akimboBurstGap: 0.3,    // 2 bullets, 0.3s apart, every 2.5s
-    akimboCloseBurst: 4, akimboCloseEvery: 1.5,               // inside strafe range: 4 bullets every 1.5s
+    // strafer (dual-gun strafing shooter variant)
+    straferHp: 5, straferSpeed: 3, straferRange: 12, straferStrafeRange: 7,
+    straferGunOffset: 0.46, straferGunGx: 0.45, straferGunLen: 0.68 * 2, straferGunW: 0.32, // gun length doubled
+    straferBurst: 2, straferEvery: 2.5, straferBurstGap: 0.3,    // 2 bullets, 0.3s apart, every 2.5s
+    straferCloseBurst: 4, straferCloseEvery: 1.5,               // inside strafe range: 4 bullets every 1.5s
     closeStrafeRate: 1, closeStrafeSpeed: 1.5,                // up close: faster and more frequent strafing
     // dasher
-    dasherHp: 4, dasherSpeed: 4.5, dasherRange: 20, chargeTime: 0.75, dasherDashSpeed: 26, dasherDashTime: 0.45,
-    recover: 0.6, dasherDashCdRange: [1.8, 2.6],
+    dasherHp: 4, dasherSpeed: 4.5, chargeTime: 0.75, dasherDashSpeed: 33.8, dasherDashTime: 0.25, // +30% total dash travel; charge when target is within half of it
+    dasherTurnMin: 1.1, dasherTurnMax: 1.6,                   // post-dash steering/turn-back duration (seconds)
+    dasherRecoverSpeedMult: 0.6,                              // post-dash recover end speed vs. normal chase speed
+    dasherDecelRateMult: 1.6,                                 // post-dash deceleration rate (+60%)
+    dasherChaseRamp: 1.5,                                     // seconds to accelerate from recover speed back to chase speed
+    dasherDashCdRange: [1.8, 2.6],
     // beamer
     beamerMax: 2,                                             // at most 2 alive or pending
     beamerHp: 8, beamerSpeed: 2.2, beamerKeep: 8,
@@ -310,7 +419,7 @@
     gunnerShotLong: 0.27 * 1.3, gunnerShotShort: 0.15 * 1.3,  // 30% larger oval shots
     gunnerMuzzle: 2.6,
     // level-based red spawn chances
-    spawnDasherChance: 0.35, spawnShooterChance: 0.25, spawnBeamerChance: 0.15, spawnAkimboChance: 0.15
+    spawnDasherChance: 0.35, spawnShooterChance: 0.25, spawnBeamerChance: 0.15, spawnStraferChance: 0.15
   };
 
   WH.CFG = CFG;
@@ -350,6 +459,32 @@
     return 'rgb(' + x.map((v, i) => Math.round(v + (y[i] - v) * k)).join(',') + ')';
   }
 
+  // Parse #rgb / #rrggbb / rgb() / rgba() into [r, g, b]; null when unparseable.
+  function parseColor(c) {
+    if (!c || typeof c !== 'string') return null;
+    if (c[0] === '#') {
+      const h = c.slice(1);
+      if (h.length === 3) return [0, 1, 2].map(i => parseInt(h[i] + h[i], 16));
+      if (h.length === 6) return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+      return null;
+    }
+    const m = c.match(/rgba?\(([^)]+)\)/);
+    if (!m) return null;
+    return m[1].split(',').slice(0, 3).map(v => parseFloat(v));
+  }
+
+  // Desaturate a colour toward its luma gray; k = 1 keeps it unchanged,
+  // k = 0 returns pure gray. Used to show entity health through saturation.
+  function desat(color, k) {
+    const f = Math.max(0, Math.min(1, k == null ? 1 : k));
+    if (f >= 0.999) return color;
+    const rgb = parseColor(color);
+    if (!rgb || rgb.some(v => !isFinite(v))) return color;
+    const gray = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+    const c = v => Math.round(gray + (v - gray) * f);
+    return 'rgb(' + c(rgb[0]) + ',' + c(rgb[1]) + ',' + c(rgb[2]) + ')';
+  }
+
   // Shortest distance between two axis-aligned rects {x, y, w, h}.
   function rectGap(a, b) {
     const dx = Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w));
@@ -370,13 +505,13 @@
     return 2 * WH.G.S * WH.CFG.entityScale;
   }
 
-  WH.util = { rand, lerp, TAU, wrap, shuffle, mix, rectGap, overlapFrac, unit };
+  WH.util = { rand, lerp, TAU, wrap, shuffle, mix, desat, rectGap, overlapFrac, unit };
 })();
 
 /* ===== src/state.js ===== */
 /* state.js — owns WH.G (all shared mutable game state), the canvas/context,
  * DOM element references and the CSS colour tokens.
- * Reads: DOM (#c, #stage, HUD, XP bar, level-up overlay), CSS custom properties,
+ * Reads: DOM (#c, #stage, HUD, XP/stamina bars, level-up overlay), CSS custom properties,
  *        WH.CFG (initial miniboss timer).
  * Exposes: WH.G, WH.dom, WH.COL.
  */
@@ -391,8 +526,12 @@
   const hShifter = document.getElementById('hShifter');
   const hint = document.getElementById('hint');
   const xpLab = document.getElementById('xpLab'), xpFill = document.getElementById('xpFill');
+  const staminaFill = document.getElementById('staminaFill'), staminaSegs = document.getElementById('staminaSegs');
   const lv = document.getElementById('lv'), lvCards = document.getElementById('lvCards');
   const select = document.getElementById('select'), selectCards = document.getElementById('selectCards');
+  const devtools = document.getElementById('devtools'), devHide = document.getElementById('devHide');
+  const devClear = document.getElementById('devClear'), devSummon = document.getElementById('devSummon');
+  const devShow = document.getElementById('devShow'), devShowBtn = document.getElementById('devShowBtn');
   const css = window.getComputedStyle(document.documentElement);
   const col = n => css.getPropertyValue(n).trim();
   const COL = {
@@ -419,15 +558,16 @@
     shifter: 'vanilla',
     wins: [], P: null, ghosts: [],
     entities: [], pending: [], blueShots: [], redShots: [], fx: [],
-    spawnT: 1.5, edgeT: 1.5, gunnerT: WH.CFG.gunnerEvery, lastBlink: -9, dashBuf: 0, capHeld: false,
+    spawnT: 1.5, edgeT: 1.5, gunnerT: WH.CFG.gunnerEvery, lastBlink: -9, dashBuf: 0, capHeld: false, abilityT: 0,
     deathT: 0, selectPhase: null, selectT: 0,
+    dev: { open: false, hidden: false },
     kills: 0, stranded: 0, shake: 0,
     lvl: 1, xp: 0, need: WH.CFG.xpFirstLevel, picks: 0, options: [],
-    U: { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, slow: 0, regen: 0, extraDashRate: 0, allyHp: 0, allyHaste: 0, necroLife: 0, allyCount: 0, allyTier: 0, knightSize: 0, n: {} }
+    U: { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, slow: 0, regen: 0, momentum: 0, allyHp: 0, allyHaste: 0, necroLife: 0, allyCount: 0, allyTier: 0, atkSize: 0, n: {} }
   };
 
   WH.G = G;
-  WH.dom = { cv, ctx, stage, hTime, hWin, hStr, hHp, hKills, hCap, hShifter, hint, xpLab, xpFill, lv, lvCards, select, selectCards };
+  WH.dom = { cv, ctx, stage, hTime, hWin, hStr, hHp, hKills, hCap, hShifter, hint, xpLab, xpFill, staminaFill, staminaSegs, lv, lvCards, select, selectCards, devtools, devHide, devClear, devSummon, devShow, devShowBtn };
   WH.COL = COL;
   WH.PAL = PAL;
   WH.pal = pal;
@@ -445,6 +585,7 @@
   'use strict';
   const WH = window.WH;
   const S = WH.CFG.shifters;
+  const CD = WH.CFG.abilityCooldowns || {};
 
   const order = ['vanilla', 'speedrunner', 'necromancer', 'commander', 'gunner', 'knight'];
   const defs = {
@@ -457,31 +598,31 @@
     },
     speedrunner: {
       id: 'speedrunner', name: 'Speedrunner', tagline: 'Momentum is everything',
-      desc: 'Move faster and keep dashing with Extra Dash windows.',
-      hpMod: S.speedrunnerHpMod, speedMult: S.speedrunnerSpeedMult,
-      helpers: ['heal', 'bonusXp', 'extraDash'],
-      traits: ['25% faster movement', '-1 starting health', 'Special window: Extra Dash (refreshes dash cooldown)', 'Unique upgrade: Extra Dash windows are 50% more common per stack']
+      desc: 'Move faster and keep dashing with the Extra Dash window ability.',
+      hpMod: S.speedrunnerHpMod, speedMult: S.speedrunnerSpeedMult, dashCount: 2,
+      helpers: ['heal', 'bonusXp'], ability: 'extraDash',
+      traits: ['25% faster movement', '-1 starting health', 'Starts with 2 dash charges', 'Window ability: Extra Dash every ' + CD.extraDash + 's (fully refills stamina)', 'Unique upgrade: Extra Dash cooldown -15% per stack']
     },
     necromancer: {
       id: 'necromancer', name: 'Necromancer', tagline: 'Death is a promotion',
-      desc: 'Shots slightly home in; defeated red entities rise as decaying blue allies.',
+      desc: 'Shots slightly home in; defeated enemies rise as decaying blue allies.',
       fireRateMult: S.necroFireRateMult,
       helpers: ['heal', 'bonusXp'], homing: true,
-      traits: ['Fires slower; bullets have a tight 5° spread, slight homing, and 0.75s lifetime', 'Kills convert red entities into decaying blue allies', 'Unique upgrades: ally health, ally haste (speed + damage), ally lifetime (+0.3s)']
+      traits: ['Fires slower; bullets have a tight 5° spread, slight homing, and 0.75s lifetime', 'Kills convert defeated enemies into decaying blue allies', 'Unique upgrades: ally health, ally haste (speed + damage), ally lifetime (+0.3s)']
     },
     commander: {
       id: 'commander', name: 'Commander', tagline: 'Lead from the front',
       desc: 'Slower shots and a squad of blue reinforcements.',
       fireIntervalMult: S.commanderFireSlowMult,
-      helpers: ['heal', 'bonusXp', 'reinforce'],
-      traits: ['Attacks 50% slower', 'Special window: Reinforcements (2-3 crawlers, 75% base stats)', 'Proximity aura heals nearby reinforcements; Heal windows also heal reinforcements inside', 'Unique upgrades: reinforcement count, reinforcement types']
+      helpers: ['heal', 'bonusXp'], ability: 'reinforce',
+      traits: ['Attacks 50% slower', 'Window ability: Reinforcements every ' + CD.reinforce + 's (2-3 crawlers, 75% base stats)', 'Proximity aura heals nearby reinforcements; Heal windows also heal reinforcements inside', 'Unique upgrades: reinforcement count, reinforcement types']
     },
     gunner: {
       id: 'gunner', name: 'Gunner', tagline: 'Big shots, bigger explosions',
-      desc: 'Every 5th shot is a heavy area blast. Haste windows boost attack speed.',
+      desc: 'Every 5th shot is a heavy area blast. Haste boosts attack speed.',
       fireRateMult: S.gunnerFireRateMult,
-      helpers: ['heal', 'bonusXp', 'haste'],
-      traits: ['Every 5th shot is a high-power AoE blast (2 Unit radius)', 'Fires 10% slower', 'Special window: Haste (+35% attack speed for 3s)']
+      helpers: ['heal', 'bonusXp'], ability: 'haste',
+      traits: ['Every 5th shot is a high-power AoE blast (2 Unit radius)', 'Fires 10% slower', 'Window ability: Haste every ' + CD.haste + 's (+35% attack speed for 3s)']
     },
     knight: {
       id: 'knight', name: 'Knight', tagline: 'No bullets, just impact',
@@ -490,7 +631,7 @@
       fireRateMult: S.knightFireRateMult,
       startingUpgrades: { dashAtk: 1 },
       helpers: ['heal', 'bonusXp'],
-      traits: ['+2 starting health', 'Replaces shooting with a 1.4 Unit aim-forward AoE explosion', 'Fires 50% slower', '30% larger hitbox and dash-attack reach (scales with size)', 'Explosions knock back red entities and destroy red bullets', 'Starts with the Dash strike upgrade', 'Unique upgrade: attack size (+25% per stack)']
+      traits: ['+2 starting health', 'Replaces shooting with a 1.4 Unit aim-forward AoE explosion', 'Fires 50% slower', '30% larger hitbox', 'Explosions knock back enemies and destroy red bullets', 'Starts with the Dash strike upgrade']
     }
   };
 
@@ -532,7 +673,8 @@
 
 /* ===== src/input.js ===== */
 /* input.js — owns keyboard/pointer/focus listeners and select -> ready -> play /
- * level-up key handling; R immediately returns to Shifter selection.
+ * level-up key handling; R immediately returns to Shifter selection; G toggles
+ * the secret dev tools during play (other input is swallowed while they are open).
  * Reads: WH.G { mode, keys, mouse, dashBuf }, WH.dom { stage, lvCards },
  *        WH.game.toSelect/select, WH.hud.setHint, WH.xp.choose.
  * Exposes: WH.input { init }.
@@ -559,6 +701,11 @@
     window.addEventListener('keydown', e => {
       if (GAME_KEYS.includes(e.code)) e.preventDefault();
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code === 'KeyG' && !e.repeat) {
+        if (WH.devtools.isOpen()) { WH.devtools.close(); return; }
+        if (G.mode === 'play') { WH.devtools.open(); return; }
+      }
+      if (WH.devtools.isOpen()) return;                          // paused dev tools swallow all other input
       if (e.code === 'KeyR') { WH.game.toSelect(); return; }
       if (G.mode === 'select') {
         if (e.code in PICK) {
@@ -582,10 +729,12 @@
     window.addEventListener('keyup', e => { G.keys[e.code] = false; });
     window.addEventListener('blur', () => { G.keys = {}; });
     dom.stage.addEventListener('pointermove', e => {
+      if (WH.devtools.isOpen()) return;
       const r = dom.stage.getBoundingClientRect();
       G.mouse.x = e.clientX - r.left; G.mouse.y = e.clientY - r.top;
     });
     dom.stage.addEventListener('pointerdown', e => {
+      if (WH.devtools.isOpen()) return;
       dom.stage.focus();
       if (G.mode === 'select' || G.mode === 'over') return;
       if (G.mode === 'play' || G.mode === 'ready') {
@@ -610,13 +759,13 @@
 /* ===== src/player.js ===== */
 /* player.js — owns the player entity P: reset state (Shifter HP/speed),
  * movement, queued knockback, dash, aiming, auto-fire (Knight AoE pulse,
- * Gunner heavy-shot counter, Commander fire-rate/shot-size, Necromancer
+ * Gunner heavy-shot counter, universal attack-size multiplier, Necromancer
  * homing/spread/lifetime), timed Haste, regen, damage/invulnerability,
- * blue glow/particles, solid player-blue Commander aura ring, Knight pulse
+ * blue glow/particles scaled by stamina, solid player-blue Commander aura ring, Knight pulse
  * reticle, and the circle player + pointer indicator drawing.
  * Reads: WH.G { P, keys, mouse, wins, U, dashBuf, stranded, shake, mode, t, W, H, S },
  *        WH.CFG, WH.util, WH.COL, WH.dom.ctx, WH.fx, WH.windows, WH.entity.
- * Exposes: WH.player { reset, update, hurt, knockback, draw, dashDistance, regenInterval, knightRadius, sizeMult, radius }.
+ * Exposes: WH.player { reset, update, hurt, knockback, draw, dashDistance, dashReach, regenInterval, knightRadius, sizeMult, radius, attackSizeMult, staminaFraction, staminaRechargeTime, outlineColor }.
  */
 (function () {
   'use strict';
@@ -630,9 +779,10 @@
   function reset() {
     const sh = WH.shifters.current();
     const maxHp = CFG.hp + (sh.hpMod || 0);
+    const maxStamina = sh.dashCount || CFG.dashCharges || 1;
     G.P = {
       x: G.W / 2, y: G.H / 2, ang: -Math.PI / 2, fx: 0, fy: -1, dx: 0, dy: -1,
-      cd: 0, cdMax: CFG.dashCooldown, dashT: 0, dashActive: false, dashN: 0, gacc: 0, on: true,
+      stamina: maxStamina, staminaMax: maxStamina, dashT: 0, dashActive: false, dashN: 0, gacc: 0, on: true,
       hp: maxHp, maxHp, inv: 0, fire: 0, pEmit: 0, regenT: CFG.regenEvery,
       shield: false, haste: false, hasteT: 0, kbx: 0, kby: 0, shotN: 0
     };
@@ -641,7 +791,7 @@
   }
 
   // Entity-size multiplier from the current Shifter (Knight = 1.3). Player
-  // hitbox, drawing, and dash-attack reach all scale 1:1 with this value.
+  // hitbox and drawing scale 1:1 with this value.
   function sizeMult() {
     return (WH.shifters && WH.shifters.current().sizeMult) || 1;
   }
@@ -651,12 +801,24 @@
     return G.S * CFG.playerR * sizeMult();
   }
 
-  // Knight pulse radius in pixels: base Units radius plus +CFG.shifters.knightAoeStep
-  // per owned Knight attack-size upgrade stack.
+  // Universal player attack-size multiplier (+CFG.attackSizeStep per
+  // Expanded impact stack); scales bullets, AoEs, and dash-strike reach.
+  function attackSizeMult() {
+    return 1 + CFG.attackSizeStep * ((G.U && G.U.atkSize) || 0);
+  }
+
+  // Knight pulse radius in pixels: base Units radius scaled by attack size.
   function knightRadius() {
-    const base = CFG.shifters.knightAoeRadius * WH.util.unit();
-    const stacks = (G.U && G.U.knightSize) || 0;
-    return base * (1 + (CFG.shifters.knightAoeStep || 0) * stacks);
+    return CFG.shifters.knightAoeRadius * WH.util.unit() * attackSizeMult();
+  }
+
+  // General dash-strike reach: 0.6x the current dash distance once the upgrade
+  // is owned (or the short legacy reach without it), scaled by universal attack size.
+  function dashReach() {
+    const reach = (G.U && G.U.dashAtk > 0)
+      ? dashDistance() * CFG.dashRangeFrac
+      : radius() * CFG.dashLegacyMult;
+    return reach * attackSizeMult();
   }
 
   // Knight attack: circular AoE in front of the aim direction. The blast
@@ -700,18 +862,27 @@
     return Math.max(CFG.regenMin, CFG.regenEvery * Math.pow(CFG.regenStep, stacks - 1));
   }
 
-  // Passive glow is 0 after a dash and fades linearly back in during the
-  // remaining cooldown, reaching full strength when dash is ready again.
-  function glowLevel() {
+  // Seconds to regenerate one full dash charge; Quick dash reduces this.
+  function staminaRechargeTime() {
+    return Math.max(0.001, CFG.dashCooldown * ((G.U && G.U.cd) || 1));
+  }
+
+  // Current stamina as a 0..1 fraction of the Shifter's dash capacity.
+  function staminaFraction() {
     const P = G.P;
-    if (P.dashActive) return 0;
-    if (P.cd <= 0) return 1;
-    const fadeSpan = Math.max(0.001, P.cdMax - CFG.dashTime);
-    return Math.max(0, Math.min(1, 1 - P.cd / fadeSpan));
+    if (!P || !P.staminaMax) return 0;
+    return Math.max(0, Math.min(1, P.stamina / P.staminaMax));
+  }
+
+  // Normal player outline is binary, never gray: white while at least one
+  // full dash charge is available, dark otherwise.
+  function outlineColor() {
+    const P = G.P;
+    return P && P.stamina >= 1 - 1e-9 ? '#fff' : COL.dark;
   }
 
   // Continuous blue drifting particles; faster during a dash strike, and
-  // scaled by the passive glow so they vanish and fade back in after a dash.
+  // scaled by stamina so they vanish at empty and return as stamina refills.
   function emitParticles(dt, dashAtk, glow) {
     const P = G.P, S = G.S;
     P.pEmit += dt * (dashAtk ? 60 : 12 * glow);
@@ -738,11 +909,12 @@
     let ux = 0, uy = 0;
     if (il) { ux = ix / il; uy = iy / il; P.fx = ux; P.fy = uy; }
 
-    P.cd = Math.max(0, P.cd - dt);
+    P.stamina = Math.min(P.staminaMax, P.stamina + dt / staminaRechargeTime());
     P.inv = Math.max(0, P.inv - dt);
     G.dashBuf = Math.max(0, G.dashBuf - dt);
-    if (G.dashBuf > 0 && P.cd <= 0 && P.dashT <= 0) {
-      P.dashT = CFG.dashTime; P.cdMax = CFG.dashCooldown * G.U.cd; P.cd = P.cdMax; G.dashBuf = 0;
+    if (G.dashBuf > 0 && P.stamina >= 1 - 1e-9 && P.dashT <= 0) {
+      P.stamina = Math.max(0, P.stamina - 1);
+      P.dashT = CFG.dashTime; G.dashBuf = 0;
       P.dx = il ? ux : P.fx; P.dy = il ? uy : P.fy;
       P.gacc = S * CFG.pGhost;                                   // first echo drops at the start point
       P.dashN++;
@@ -794,7 +966,7 @@
           heavy = P.shotN % CFG.shifters.gunnerHeavyEvery === 0;
         }
         WH.projectiles.spawnPlayerShot(P.x, P.y, Math.cos(a), Math.sin(a), a, {
-          scale: heavy ? 1.6 : 1,
+          scale: (heavy ? 1.6 : 1) * attackSizeMult(),
           homing: !!sh.homing,
           heavy,
           life: sh.id === 'necromancer' ? CFG.shifters.necroShotLife : null
@@ -811,7 +983,7 @@
       }
     }
 
-    emitParticles(dt, P.dashActive && G.U.dashAtk > 0, glowLevel());
+    emitParticles(dt, P.dashActive && G.U.dashAtk > 0, staminaFraction());
   }
 
   // Queue a knockback displacement away from (sx, sy) totalling dist.
@@ -916,7 +1088,7 @@
   function draw() {
     const P = G.P, S = G.S, pr = radius();
     const dashAtk = P.dashActive && G.U.dashAtk > 0;
-    const glow = glowLevel();
+    const glow = staminaFraction();
     const flick = P.inv > 0 && Math.floor(P.inv * 14) % 2 === 0;
 
     // dark-blue pulsing circle whenever the player is not on a window
@@ -931,7 +1103,7 @@
       ctx.restore();
     }
 
-    // weak blue radial-gradient glow halo; gone after a dash until cooldown fades it back in
+    // weak blue radial-gradient glow halo; scales with current stamina
     if (glow > 0.005 || dashAtk) {
       ctx.save();
       const glowR = pr * (dashAtk ? 3.2 : CFG.glowR);
@@ -950,8 +1122,8 @@
       ctx.restore();
     }
 
-    // circle body: blue fill + glow-dependent outline. The outline is part of
-    // the passive glow: dark-blue right after a dash, fading back to white.
+    // circle body: blue fill + binary stamina-dependent outline (white while
+    // a full dash charge is available, dark otherwise; never gray).
     ctx.save();
     ctx.beginPath(); ctx.arc(P.x, P.y, pr, 0, TAU);
     if (dashAtk) {
@@ -967,7 +1139,7 @@
       ctx.shadowBlur = S * 0.9 * glow;
       ctx.fillStyle = COL.arrow; ctx.fill();
       ctx.lineWidth = CFG.playerOutline;
-      ctx.strokeStyle = mix(COL.dark, '#fff', glow); ctx.stroke();
+      ctx.strokeStyle = outlineColor(); ctx.stroke();
     }
     ctx.restore();
 
@@ -978,7 +1150,7 @@
     drawPointer(P.x, P.y, P.ang, pr);
   }
 
-  WH.player = { reset, update, hurt, knockback, draw, dashDistance, regenInterval, knightRadius, sizeMult, radius };
+  WH.player = { reset, update, hurt, knockback, draw, dashDistance, dashReach, regenInterval, knightRadius, sizeMult, radius, attackSizeMult, staminaFraction, staminaRechargeTime, outlineColor };
 })();
 
 /* ===== src/projectiles.js ===== */
@@ -989,7 +1161,7 @@
  * or blue unit), drawing.
  * Reads: WH.G { blueShots, redShots, entities, P, W, H, S }, WH.CFG, WH.COL, WH.dom.ctx.
  * Exposes: WH.projectiles { spawnPlayerShot, spawnRedShot, spawnRedShotAt,
- *          spawnAkimboShot, spawnBlueShot, spawnGunnerShot, updateBlueShots,
+ *          spawnStraferShot, spawnBlueShot, spawnGunnerShot, updateBlueShots,
  *          updateRedShots, drawRedShot, drawBlueShot }.
  */
 (function () {
@@ -1032,12 +1204,12 @@
     });
   }
 
-  // Akimbo fires one bullet from the selected side barrel (-1 left, +1 right).
+  // Strafer fires one bullet from the selected side barrel (-1 left, +1 right).
   // Red instances add to red shots; blue instances add to blue shots.
-  function spawnAkimboShot(e, ux, uy, side) {
+  function spawnStraferShot(e, ux, uy, side) {
     const r = e.r, px = -uy, py = ux;
-    const off = r * CFG.akimboGunOffset;
-    const fwd = r * (CFG.akimboGunGx + CFG.akimboGunLen);
+    const off = r * CFG.straferGunOffset;
+    const fwd = r * (CFG.straferGunGx + CFG.straferGunLen);
     const x = e.x + ux * fwd + px * off * side, y = e.y + uy * fwd + py * off * side;
     const dmg = CFG.blueShotDmg * (e.dmgMult == null ? 1 : e.dmgMult);
     if (e.blue) spawnBlueShotAt(x, y, ux, uy, dmg);
@@ -1074,10 +1246,10 @@
   }
 
   // Gunner heavy shot detonation: damages and knocks back every red entity
-  // within 2 Units (2 crawler diameters), with increased damage.
+  // within 2 Units (2 crawler diameters) scaled by universal attack size.
   function detonateHeavyShot(b) {
     const S = G.S, unit = WH.util.unit();
-    const R = CFG.shifters.gunnerHeavyRadius * unit;
+    const R = CFG.shifters.gunnerHeavyRadius * unit * WH.player.attackSizeMult();
     const dmg = (G.U.dmg || 1) * CFG.shifters.gunnerHeavyDmgMult;
     const targets = G.entities.filter(e => !e.blue && e.hp > 0 &&
       Math.hypot(e.x - b.x, e.y - b.y) <= R + e.r);
@@ -1150,7 +1322,7 @@
         if (Math.hypot(b.x - e.x, b.y - e.y) < e.r + S * 0.2 * (b.scale || 1)) {
           e.hp -= (b.dmg || G.U.dmg || 1); e.hit = 0.07; b.dead = true;
           if (G.U.slow > 0 && !b.blueShot) e.slowT = CFG.slowTime;
-          WH.fx.explode(b.x, b.y, 3, 5);
+          WH.fx.spill(b.x, b.y, WH.entity.pal(e).body, 3);
           if (e.hp <= 0) WH.entity.killEntity(e);
           break;
         }
@@ -1220,7 +1392,7 @@
   }
 
   WH.projectiles = {
-    spawnPlayerShot, spawnRedShot, spawnRedShotAt, spawnAkimboShot, spawnBlueShot, spawnGunnerShot,
+    spawnPlayerShot, spawnRedShot, spawnRedShotAt, spawnStraferShot, spawnBlueShot, spawnGunnerShot,
     updateBlueShots, updateRedShots, drawRedShot, drawBlueShot, detonateHeavyShot
   };
 })();
@@ -1230,9 +1402,9 @@
  * placement (slightly clustered, <= half-width overlap, low-HP adjacency),
  * spawn timer + immediate refill to the normal window cap (red windows are
  * extra and never consume the cap), helpful teal windows rolled from the
- * current Shifter's pool (heal/bonusXp plus extraDash/haste/reinforce;
- * consumed helpers revert to gray), tele -> live
- * -> blink -> dead lifecycle, blink safety rule, red-window rune telegraphs,
+ * current Shifter's pool (default heal/bonusXp; consumed helpers revert to
+ * gray), character window abilities spawned as extra helpful windows on their
+ * own cooldown, tele -> live -> blink -> dead lifecycle, blink safety rule, red-window rune telegraphs,
  * platform support check (player counts as supported/inside when any part of
  * its hitbox circle overlaps a live/blink window rect, not just its center)
  * and window drawing.
@@ -1240,7 +1412,8 @@
  *        WH.CFG, WH.util, WH.COL, WH.dom.ctx, WH.difficulty, WH.player.dashDistance,
  *        WH.spawner.pickType, WH.fx.plusBurst/explode, WH.entity.makeEntity.
  * Exposes: WH.windows { make, randSize, place, spawnWindow, updateSpawnTimer,
- *          updateHelpful, update, canBlink, supported, draw }.
+ *          updateAbility, abilityCooldown, spawnAbilityWindow, updateHelpful,
+ *          update, canBlink, supported, draw }.
  */
 (function () {
   'use strict';
@@ -1255,16 +1428,10 @@
     shield: 'Shield', haste: 'Haste', freeze: 'Freeze Trap', reinforce: 'Reinforcements'
   };
 
-  // Effective helper weight: base CFG weight, with the Speedrunner-only
-  // upgrade scaling Extra Dash weight by +CFG.shifters.speedrunnerDashRateStep
-  // per stack.
+  // Effective helper weight from CFG.helperWeights (default 1).
   function helpWeight(h) {
     const weights = CFG.helperWeights || {};
-    let w = weights[h] == null ? 1 : weights[h];
-    if (h === 'extraDash' && G.U && G.U.extraDashRate) {
-      w *= 1 + (CFG.shifters.speedrunnerDashRateStep || 0) * G.U.extraDashRate;
-    }
-    return w;
+    return weights[h] == null ? 1 : weights[h];
   }
 
   // Roll a helpful-window type from the current Shifter's pool using effective weights.
@@ -1291,7 +1458,7 @@
 
   function normalCount() {
     let n = 0;
-    for (const w of G.wins) if (!w.redOrigin) n++;
+    for (const w of G.wins) if (!w.redOrigin && !w.abilityWindow) n++;
     return n;
   }
 
@@ -1395,6 +1562,40 @@
     }
   }
 
+  // Character window abilities: each Shifter's special helpful window is no
+  // longer rolled randomly; instead it appears as a new extra helpful window
+  // on its own cooldown. Entering it triggers the same effect as before.
+  function abilityCooldown() {
+    const sh = WH.shifters.current();
+    if (!sh.ability) return 0;
+    let base = (CFG.abilityCooldowns && CFG.abilityCooldowns[sh.ability]) || 0;
+    if (sh.ability === 'extraDash') {
+      const step = CFG.shifters.speedrunnerAbilityCdStep || 0;
+      base *= Math.max(0.25, 1 - step * ((G.U && G.U.momentum) || 0));
+    }
+    return base;
+  }
+
+  function spawnAbilityWindow() {
+    const ability = WH.shifters.current().ability;
+    if (!ability) return false;
+    const c = place(CFG.overlapMax);
+    if (!c) return false;
+    const life = (CFG.abilityWindowLife || 10) * ((G.U && G.U.life) || 1);
+    const win = make(c.x, c.y, c.w, c.h, 'tele', CFG.teleStart, life, false, ability);
+    win.abilityWindow = true;
+    G.wins.push(win);
+    return true;
+  }
+
+  function updateAbility(dt) {
+    if (!WH.shifters.current().ability) return;
+    G.abilityT = Math.max(0, (G.abilityT || 0) - dt);
+    if (G.abilityT > 0) return;
+    if (spawnAbilityWindow()) G.abilityT = abilityCooldown();
+    else G.abilityT = 0.25;                                    // placement failed: retry shortly
+  }
+
   // A window may start blinking only if at least 2 other windows are live and
   // the stagger interval since the last blink start has elapsed.
   function canBlink(w) {
@@ -1432,7 +1633,7 @@
   // and Reinforcements (Commander spawns 2-3 + count-upgrade blue crawlers at
   // 75% base stats). Legacy Shield/Freeze branches remain unreachable.
   // Commander reinforcement types by upgrade tier: shooters are always the
-  // most common improved type, followed by dashers, akimbos, and beamers
+  // most common improved type, followed by dashers, strafers, and beamers
   // (rarest). Tier 0 is crawlers only.
   function commanderTypeWeights(tier) {
     const t = Math.max(0, tier || 0);
@@ -1441,7 +1642,7 @@
       crawler: Math.max(0.1, 0.35 - 0.05 * t),
       shooter: 0.45 + 0.10 * t,
       dasher: 0.12 + 0.05 * t,
-      akimbo: 0.06 + 0.04 * t,
+      strafer: 0.06 + 0.04 * t,
       beamer: 0.02 + 0.025 * t
     };
   }
@@ -1499,7 +1700,7 @@
       } else if (help === 'bonusXp') {
         WH.xp.addXp(CFG.helpXp);
       } else if (help === 'extraDash') {
-        P.cd = 0;
+        P.stamina = P.staminaMax;
         WH.fx.explode(P.x, P.y, 12, 8, COL.arrow);
       } else if (help === 'shield') {
         if (!P.shield) P.shield = true;                        // legacy unreachable helper
@@ -1600,24 +1801,24 @@
     ctx.restore();
   }
 
-  WH.windows = { make, randSize, place, spawnWindow, updateSpawnTimer, updateHelpful, update, canBlink, supported, draw };
+  WH.windows = { make, randSize, place, spawnWindow, updateSpawnTimer, updateAbility, abilityCooldown, spawnAbilityWindow, updateHelpful, update, canBlink, supported, draw };
 })();
 
 /* ===== src/entities/entity.js ===== */
 /* entity.js — owns the character type registry WH.entityTypes and all shared
  * entity mechanics usable by either faction (red or blue): makeEntity,
  * per-entity update frame (red targets the nearest blue entity = player or
- * blue unit; blue targets the nearest red entity; 2.5x dash reach when dash
- * upgrades owned), separation, knockback
+ * blue unit; blue targets the nearest red entity; general dash reach scaled
+ * by player radius), separation, knockback
  * helper, blue-unit damage, pending-outline helper, spawn-in draw wrapper,
  * hit/kill handling and dispatch to type files.
  * Reads: WH.G { entities, pending, P, W, H, S, t, kills, U }, WH.CFG, WH.util,
  *        WH.COL, WH.dom.ctx, WH.difficulty, WH.fx, WH.xp, WH.player.
- * Exposes: WH.entityTypes (filled by crawler.js/shooter.js/akimbo.js/gunner.js/dasher.js/beamer.js),
+ * Exposes: WH.entityTypes (filled by crawler.js/shooter.js/strafer.js/gunner.js/dasher.js/beamer.js),
  *          WH.entity { makeEntity, updateEntity, separateEntities, drawEntity,
  *                      drawPending, drawPendingOutline, drawShape, killEntity,
  *                      knockback, nearestRed, nearestBlue, hurtBlue, hurtRed,
- *                      healBlue, commanderAura }.
+ *                      healBlue, commanderAura, pal, healthSat }.
  */
 (function () {
   'use strict';
@@ -1651,10 +1852,27 @@
       age: 0, hit: 0, ang: Math.atan2(P.y - y, P.x - x), gacc: 0,
       strafeT: Math.random(), strafeDir: Math.random() < 0.5 ? -1 : 1, shootT: rand(0.8, 1.4),
       burstLeft: 0, burstT: 0, burstSide: -1,
-      state: 'chase', st: 0, dcd: rand(0.8, 1.6), dvx: 0, dvy: 0, rt: 0, rdx: 0, rdy: 0,
+      state: 'chase', st: 0, dcd: rand(0.8, 1.6), dvx: 0, dvy: 0, turnDur: 0, rt: 0, rdx: 0, rdy: 0,
       aimFrom: 0, aimDelta: 0, shotN: 0,
       slowT: 0, freezeT: 0, kvx: 0, kvy: 0, lastDashHit: 0, atkT: 0, invT: 0, healT: 0,
       target: null
+    };
+  }
+
+  // Health drives saturation: full HP keeps the full faction colour, 0% HP
+  // drops to 15% saturation. Glow stays vivid so telegraphs still read as danger.
+  function healthSat(e) {
+    const max = e.hpMax == null ? e.hp : e.hpMax;
+    const frac = max > 0 ? Math.max(0, Math.min(1, e.hp / max)) : 0;
+    return 0.15 + 0.85 * frac;
+  }
+
+  function palFor(e) {
+    const base = WH.pal(e.blue), k = healthSat(e);
+    return {
+      body: WH.util.desat(base.body, k),
+      edge: WH.util.desat(base.edge, k),
+      dark: base.dark, glow: base.glow
     };
   }
 
@@ -1750,7 +1968,7 @@
     if (!a || !a.blue || a.hp <= 0) return false;
     if (a.invT > 0) return true;
     a.hp -= 1; a.hit = 0.07; a.invT = CFG.blueInvuln;
-    WH.fx.explode(a.x, a.y, 4, 6, COL.arrow);
+    WH.fx.spill(a.x, a.y, palFor(a).body, 4);
     if (a.hp <= 0) killEntity(a);
     return true;
   }
@@ -1761,7 +1979,7 @@
   function hurtRed(a, amount) {
     if (!a || a.blue || a.hp <= 0) return false;
     a.hp -= amount == null ? 1 : amount; a.hit = 0.07;
-    WH.fx.explode(a.x, a.y, 3, 5);
+    WH.fx.spill(a.x, a.y, palFor(a).body, 4);
     if (a.hp <= 0) killEntity(a);
     return true;
   }
@@ -1855,15 +2073,11 @@
     }
 
     // Merged dash strike/knockback: each dash hits each red entity at most
-    // once, reaches 2.5x the player's hitbox radius when the upgrade is owned
-    // (so it scales 1:1 with entity size), and each stack increases both
-    // damage and knockback. Without the upgrade, the legacy short reach also
-    // scales with entity size.
+    // once. Reach is a general property: 0.6x the current dash distance when
+    // owned (or the short legacy reach), scaled by attack size.
     if (!blue && P.dashActive && e.hp > 0 && e.lastDashHit !== P.dashN) {
       const pdx = e.x - P.x, pdy = e.y - P.y, pd = Math.hypot(pdx, pdy);
-      const dashReach = G.U.dashAtk > 0
-        ? WH.player.radius() * CFG.dashRangeMult
-        : S * 0.4 * WH.player.sizeMult();
+      const dashReach = WH.player.dashReach();
       if (pd < e.r + dashReach) {
         e.lastDashHit = P.dashN;
         const nux = pd > 0.001 ? pdx / pd : P.dx;
@@ -1871,9 +2085,9 @@
         if (G.U.dashAtk > 0) {
           const push = CFG.dashKbSpeed * S * G.U.dashAtk;
           e.kvx += nux * push; e.kvy += nuy * push;
-          e.hp -= CFG.dashDmg * G.U.dashAtk;
+          e.hp -= (CFG.dashDmg * G.U.dashAtk) + ((G.U.dmg || 1) - 1);
           e.hit = 0.07;
-          WH.fx.explode(e.x, e.y, 6, 9);
+          WH.fx.spill(e.x, e.y, palFor(e).body, 6);
           if (e.hp <= 0) killEntity(e);
         }
       }
@@ -1885,6 +2099,9 @@
     const entities = G.entities;
     for (let i = 0; i < entities.length; i++) for (let j = i + 1; j < entities.length; j++) {
       const a = entities[i], b = entities[j];
+      // Dashers phase through other entities while charging their dash.
+      if ((a.type === 'dasher' && a.state === 'charge') ||
+          (b.type === 'dasher' && b.state === 'charge')) continue;
       const fa = a.freezeT > 0, fb = b.freezeT > 0;
       if (fa && fb) continue;
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = (a.r + b.r) * 0.95;
@@ -1918,7 +2135,7 @@
 
   // Shared body paint for hit flash / charged glow; pathFn adds commands after beginPath.
   function drawShape(e, pathFn, charged) {
-    const pal = WH.pal(e.blue);
+    const pal = palFor(e);
     ctx.beginPath();
     pathFn(e.r);
     if (charged) {
@@ -1970,7 +2187,7 @@
   WH.entity = {
     makeEntity, updateEntity, separateEntities, drawEntity, drawPending,
     drawPendingOutline, drawShape, killEntity, knockback, nearestRed, nearestBlue,
-    hurtBlue, hurtRed, healBlue, commanderAura
+    hurtBlue, hurtRed, healBlue, commanderAura, pal: palFor, healthSat
   };
 })();
 
@@ -1994,8 +2211,7 @@
   const ctx = WH.dom.ctx;
   const COL = WH.COL;
 
-  function drawArm(x, y, r, touching, blue) {
-    const pal = WH.pal(blue);
+  function drawArm(x, y, r, touching, pal) {
     ctx.save();
     if (touching) { ctx.shadowColor = pal.glow; ctx.shadowBlur = G.S * 1.2; }
     ctx.beginPath(); ctx.arc(x, y, r, 0, TAU);
@@ -2031,8 +2247,9 @@
       const swing = Math.cos(phase) * e.r * CFG.crawlerArmSwing;
       const off = e.r * CFG.crawlerArmOffset;
       const ar = e.r * CFG.crawlerArmRadius;
-      drawArm(swing, -off, ar, e.touching, e.blue);
-      drawArm(-swing, off, ar, e.touching, e.blue);
+      const pal = WH.entity.pal(e);
+      drawArm(swing, -off, ar, e.touching, pal);
+      drawArm(-swing, off, ar, e.touching, pal);
       WH.entity.drawShape(e, r => ctx.arc(0, 0, r, 0, TAU), !!e.touching);
     },
 
@@ -2064,7 +2281,7 @@
 
   // Small rectangle protruding from the body in the attack direction.
   function drawGun(e) {
-    const r = e.r, gw = r * 0.95, gh = r * 0.4, gx = r * 0.55, pal = WH.pal(e.blue);
+    const r = e.r, gw = r * 0.95, gh = r * 0.4, gx = r * 0.55, pal = WH.entity.pal(e);
     ctx.save();
     ctx.rotate(e.ang);
     ctx.fillStyle = pal.body;
@@ -2129,15 +2346,15 @@
   };
 })();
 
-/* ===== src/entities/akimbo.js ===== */
-/* akimbo.js — owns the akimbo entity type ('akimbo'): a shooter variant with
- * two short side-by-side gun rectangles and a faction-aware palette. It
+/* ===== src/entities/strafer.js ===== */
+/* strafer.js — owns the strafer entity type ('strafer'): a shooter variant
+ * with two short side-by-side gun rectangles and a faction-aware palette. It
  * strafes and keeps range, firing 2-shot bursts 0.3s apart (alternating
  * barrels) every 2.5s. Inside strafing range it fires 4-shot bursts every
  * 1.5s. Draw + pending outline.
  * Reads: WH.G { P, S }, WH.CFG, WH.util, WH.dom.ctx, WH.projectiles,
  *        WH.difficulty.cooldownScale, WH.entity helpers.
- * Exposes: registers WH.entityTypes.akimbo.
+ * Exposes: registers WH.entityTypes.strafer.
  */
 (function () {
   'use strict';
@@ -2146,11 +2363,10 @@
   const G = WH.G;
   const { TAU } = WH.util;
   const ctx = WH.dom.ctx;
-  const COL = WH.COL;
 
   function drawGuns(e) {
-    const r = e.r, gw = r * CFG.akimboGunLen, gh = r * CFG.akimboGunW;
-    const gx = r * CFG.akimboGunGx, off = r * CFG.akimboGunOffset, pal = WH.pal(e.blue);
+    const r = e.r, gw = r * CFG.straferGunLen, gh = r * CFG.straferGunW;
+    const gx = r * CFG.straferGunGx, off = r * CFG.straferGunOffset, pal = WH.entity.pal(e);
     ctx.save();
     ctx.rotate(e.ang);
     ctx.fillStyle = pal.body; ctx.strokeStyle = pal.edge; ctx.lineWidth = 2;
@@ -2162,13 +2378,13 @@
     ctx.restore();
   }
 
-  WH.entityTypes.akimbo = {
-    hp: () => CFG.akimboHp,
+  WH.entityTypes.strafer = {
+    hp: () => CFG.straferHp,
     rotates: false,
 
     update(e, dt, frame) {
       const { k, ready, spd, ux, uy, d } = frame;
-      const S = G.S, range = CFG.akimboRange * S, strafeRange = CFG.akimboStrafeRange * S;
+      const S = G.S, range = CFG.straferRange * S, strafeRange = CFG.straferStrafeRange * S;
       e.ang = Math.atan2(uy, ux);
 
       // Strafe + approach to keep range (faster/more frequent strafing up close).
@@ -2179,17 +2395,17 @@
       const ss = CFG.strafeSpeed * (1 + CFG.closeStrafeSpeed * q) * S;
       let vx = -uy * e.strafeDir * ss * env;
       let vy = ux * e.strafeDir * ss * env;
-      if (d > range * 0.8) { vx += ux * CFG.akimboSpeed * S; vy += uy * CFG.akimboSpeed * S; }
+      if (d > range * 0.8) { vx += ux * CFG.straferSpeed * S; vy += uy * CFG.straferSpeed * S; }
       e.x += vx * spd * dt; e.y += vy * spd * dt;
 
       // Continue the current burst: 0.3s between bullets, alternating barrels.
       if (ready && e.burstLeft > 0) {
         e.burstT -= dt;
         if (e.burstT <= 0) {
-          WH.projectiles.spawnAkimboShot(e, ux, uy, e.burstSide);
+          WH.projectiles.spawnStraferShot(e, ux, uy, e.burstSide);
           e.burstSide = -e.burstSide;
           e.burstLeft--;
-          e.burstT += CFG.akimboBurstGap;
+          e.burstT += CFG.straferBurstGap;
         }
       }
 
@@ -2197,15 +2413,15 @@
         e.shootT -= dt;
         if (e.shootT <= 0 && e.burstLeft <= 0) {
           const close = d <= strafeRange;                        // within strafing range
-          const burst = close ? CFG.akimboCloseBurst : CFG.akimboBurst;
-          const every = (close ? CFG.akimboCloseEvery : CFG.akimboEvery) *
+          const burst = close ? CFG.straferCloseBurst : CFG.straferBurst;
+          const every = (close ? CFG.straferCloseEvery : CFG.straferEvery) *
             WH.difficulty.cooldownScale(k);
           e.shootT = every;
           e.burstSide = -1;
-          WH.projectiles.spawnAkimboShot(e, ux, uy, e.burstSide); // first bullet of the burst
+          WH.projectiles.spawnStraferShot(e, ux, uy, e.burstSide); // first bullet of the burst
           e.burstSide = 1;
           e.burstLeft = burst - 1;
-          e.burstT = CFG.akimboBurstGap;
+          e.burstT = CFG.straferBurstGap;
         }
       }
     },
@@ -2225,10 +2441,11 @@
 /* gunner.js — owns the Gunner miniboss type ('gunner'): a 1.5x-size minigun
  * variant (half the old 3x size) that slowly drifts while preferring the map
  * center. Not counted toward the regular red-entity cap. Every attack it
- * rotates to a random direction over 1s while a 2s holographic 45-degree
- * telegraph shows a full-length 15%-opacity cone and a 50%-opacity cone
- * expanding to match it. It then fires for 3s (23 30%-larger oval, 3x-speed
- * bullets every 0.2/1.5s inside the 45-degree arc). Draw/pending/overlay.
+ * rotates to face its nearest blue target (the player when no blue unit is
+ * closer) over 1s while a 2s holographic 45-degree telegraph shows a
+ * full-length 15%-opacity cone and a 50%-opacity cone expanding to match it.
+ * It then fires for 3s (23 30%-larger oval, 3x-speed bullets every 0.2/1.5s
+ * inside the 45-degree arc). Draw/pending/overlay.
  * Reads: WH.G { P, W, H, S }, WH.CFG, WH.util, WH.dom.ctx, WH.projectiles,
  *        WH.entity helpers.
  * Exposes: registers WH.entityTypes.gunner (with drawBeam telegraph hook).
@@ -2242,10 +2459,12 @@
   const ctx = WH.dom.ctx;
   const COL = WH.COL;
 
-  function beginAim(e) {
+  function beginAim(e, target) {
     e.state = 'aim'; e.st = 0;
     e.aimFrom = e.ang;
-    e.aimDelta = wrap(Math.random() * TAU - e.ang);
+    e.aimDelta = target
+      ? wrap(Math.atan2(target.y - e.y, target.x - e.x) - e.ang)
+      : 0;
   }
 
   // Filled 45-degree holographic sector centered on the +x aiming direction.
@@ -2282,7 +2501,7 @@
   // thin mid clamp as wide as a barrel, and a slightly thicker base clamp
   // between the barrels and the circle. Palette comes from the entity faction.
   function drawGun(e) {
-    const r = e.r, pal = WH.pal(e.blue);
+    const r = e.r, pal = WH.entity.pal(e);
     const body = e.hit > 0 ? '#fff' : pal.body;
     const edge = e.hit > 0 ? pal.glow : pal.edge;
     const lw = Math.max(2, r * 0.05);
@@ -2310,7 +2529,7 @@
     excludeCap: true,                                          // miniboss: never counted toward the regular red-entity cap
 
     update(e, dt, frame) {
-      const { ready, spd, ux, uy } = frame;
+      const { ready, spd, ux, uy, target } = frame;
       const S = G.S;
       const cx = G.W / 2, cy = G.H / 2, centerR = CFG.gunnerCenterRadius * S;
       const ox = e.x - cx, oy = e.y - cy, od = Math.hypot(ox, oy) || 1;
@@ -2327,7 +2546,7 @@
 
       if (e.state === 'chase') {
         e.dcd -= dt;
-        if (ready && e.dcd <= 0) beginAim(e);
+        if (ready && e.dcd <= 0) beginAim(e, target);
       } else if (e.state === 'aim') {
         e.st += dt;
         const p = Math.min(1, e.st / CFG.gunnerTurn);           // rotate during the first second
@@ -2345,7 +2564,7 @@
           e.shotN++;
           e.shootT += CFG.gunnerShotEvery;
         }
-        if (e.st >= CFG.gunnerFireTime) beginAim(e);
+        if (e.st >= CFG.gunnerFireTime) beginAim(e, target);
       }
     },
 
@@ -2369,7 +2588,8 @@
 /* ===== src/entities/dasher.js ===== */
 /* dasher.js — owns the dasher entity type ('dasher'): chases its target,
  * telegraphs a stationary charge with inward particles and a dashed
- * attack arrow, dashes with spaced afterimages, recovers and cools down.
+ * attack arrow, dashes with spaced afterimages, recovers by steering its
+ * heading back toward its target in a curve, and cools down.
  * Draws two rear triangular fins behind its body that glow (white with a
  * faction-colored outline/blur) during the charge/dash attack, matching the
  * body. Only its dashing state deals contact damage. Palette comes from the
@@ -2383,12 +2603,36 @@
   const WH = window.WH;
   const CFG = WH.CFG;
   const G = WH.G;
-  const { rand, TAU } = WH.util;
+  const { rand, TAU, wrap } = WH.util;
   const ctx = WH.dom.ctx;
   const COL = WH.COL;
 
   function dasherPath(r) {
     ctx.moveTo(r * 1.1, 0); ctx.lineTo(-r * 0.65, -r * 0.95); ctx.lineTo(-r * 0.65, r * 0.95); ctx.closePath();
+  }
+
+  // Total dash travel in pixels (also the length of the charge telegraph).
+  function dashDistancePx() {
+    return CFG.dasherDashSpeed * CFG.dasherDashTime * G.S;
+  }
+
+  // Move a proposed position against the arena edges; when it crosses a wall,
+  // reflect the overshoot back inward (a crash bounce) and report the hit.
+  function bounceAtWall(nx, ny, r) {
+    const minX = r, maxX = G.W - r, minY = r, maxY = G.H - r;
+    let x = nx, y = ny, hit = false;
+    if (x < minX) { x = Math.min(maxX, minX + (minX - x)); hit = true; }
+    else if (x > maxX) { x = Math.max(minX, maxX - (x - maxX)); hit = true; }
+    if (y < minY) { y = Math.min(maxY, minY + (minY - y)); hit = true; }
+    else if (y > maxY) { y = Math.max(minY, maxY - (y - maxY)); hit = true; }
+    return { x, y, hit };
+  }
+
+  function clampToArena(nx, ny, r) {
+    return {
+      x: Math.max(r, Math.min(G.W - r, nx)),
+      y: Math.max(r, Math.min(G.H - r, ny))
+    };
   }
 
   // Two small triangular fins trailing behind the body (one per side); their
@@ -2402,7 +2646,7 @@
   // Rear fins use the faction palette normally and glow white/faction-colored
   // during the charge telegraph and dash, matching the charged body.
   function drawRearFins(e, charged) {
-    const pal = WH.pal(e.blue);
+    const pal = charged ? WH.pal(e.blue) : WH.entity.pal(e);
     ctx.save();
     if (charged) {
       ctx.shadowColor = pal.glow; ctx.shadowBlur = G.S * 1.2;
@@ -2419,7 +2663,7 @@
   // Dashed attack line that grows from 0 to the full dash distance during charge.
   function drawChargeArrow(e) {
     const p = Math.min(1, e.st / CFG.chargeTime), pal = WH.pal(e.blue);
-    const maxLen = CFG.dasherDashSpeed * CFG.dasherDashTime * G.S;
+    const maxLen = dashDistancePx();
     const start = e.r, end = start + maxLen * p;
     if (end <= start) return;
     const head = Math.min(G.S * 0.9, (end - start) * 0.35 + G.S * 0.25);
@@ -2450,9 +2694,14 @@
       const S = G.S;
       if (e.state === 'chase') {
         e.ang = Math.atan2(uy, ux);
-        e.x += ux * CFG.dasherSpeed * S * spd * dt; e.y += uy * CFG.dasherSpeed * S * spd * dt;
+        if (e.chaseRamp == null) e.chaseRamp = 1;
+        if (e.chaseRamp < 1) e.chaseRamp = Math.min(1, e.chaseRamp + dt / CFG.dasherChaseRamp);
+        const rampSpe = CFG.dasherRecoverSpeedMult + (1 - CFG.dasherRecoverSpeedMult) * e.chaseRamp;
+        e.x += ux * CFG.dasherSpeed * rampSpe * S * spd * dt;
+        e.y += uy * CFG.dasherSpeed * rampSpe * S * spd * dt;
         e.dcd -= dt;
-        if (ready && e.dcd <= 0 && d <= CFG.dasherRange * S) { e.state = 'charge'; e.st = 0; }
+        // Only charge when the target is within half of the total dash travel.
+        if (ready && e.dcd <= 0 && d <= dashDistancePx() * 0.5) { e.state = 'charge'; e.st = 0; }
       } else if (e.state === 'charge') {
         e.st += dt;
         e.ang = Math.atan2(uy, ux);
@@ -2461,7 +2710,7 @@
           G.fx.push({ k: 'dot', x: e.x + Math.cos(a) * R, y: e.y + Math.sin(a) * R, vx: -Math.cos(a) * R / l, vy: -Math.sin(a) * R / l, l, l0: l, s: S * rand(0.07, 0.14), drag: 0, c: e.blue ? COL.arrow : undefined });
         }
         if (e.st >= CFG.chargeTime) {
-          e.state = 'dash'; e.st = 0; e.gacc = S * CFG.tGhost;
+          e.state = 'dash'; e.st = 0; e.gacc = S * CFG.tGhost; e.wallBounce = false;
           e.dvx = ux * CFG.dasherDashSpeed * S; e.dvy = uy * CFG.dasherDashSpeed * S;
           e.ang = Math.atan2(uy, ux);
         }
@@ -2469,14 +2718,65 @@
         e.st += dt;
         if (!frozen) {
           const ox = e.x, oy = e.y;
-          e.x += e.dvx * dt; e.y += e.dvy * dt;
-          WH.fx.emitGhosts(e, ox, oy, e.x, e.y, S * CFG.tGhost, (x, y) => G.ghosts.push({ k: 'd', x, y, a: e.ang, blue: e.blue, l: CFG.ghostLife, l0: CFG.ghostLife }));
+          const b = bounceAtWall(e.x + e.dvx * dt, e.y + e.dvy * dt, e.r);
+          if (b.hit) {
+            // Crashed into the arena wall mid-dash: bounce off and immediately
+            // begin the post-crash recovery (follow target at recovery speed).
+            e.x = b.x; e.y = b.y;
+            e.state = 'recover'; e.st = 0;
+            e.turnDur = rand(CFG.dasherTurnMin, CFG.dasherTurnMax);
+            e.wallBounce = true;
+            e.ang = Math.atan2(uy, ux);
+            WH.fx.explode(e.x, e.y, 6, 8, WH.pal(e.blue).glow);
+          } else {
+            e.x = b.x; e.y = b.y;
+            WH.fx.emitGhosts(e, ox, oy, e.x, e.y, S * CFG.tGhost, (x, y) => G.ghosts.push({ k: 'd', x, y, a: e.ang, blue: e.blue, l: CFG.ghostLife, l0: CFG.ghostLife }));
+          }
         }
-        if (e.st >= CFG.dasherDashTime) { e.state = 'recover'; e.st = 0; }
-      } else {
+        if (e.state === 'dash' && e.st >= CFG.dasherDashTime) {
+          e.state = 'recover'; e.st = 0;
+          e.turnDur = rand(CFG.dasherTurnMin, CFG.dasherTurnMax);
+          e.wallBounce = false;
+        }
+      } else if (e.state === 'recover') {
+        // Recover moves along its current heading while steering toward the
+        // target, carving a curved path. Speed starts at dash speed and
+        // decelerates (60% faster rate than turn progress) to the slower
+        // recovery speed. A wall crash cancels deceleration: it bounces off
+        // and follows the target at recovery speed for the rest of recovery.
         e.st += dt;
-        if (e.st >= CFG.recover) {
+        const targetAng = Math.atan2(uy, ux);
+        if (e.wallBounce) {
+          e.ang = targetAng;
+          if (!frozen) {
+            const speed = CFG.dasherSpeed * CFG.dasherRecoverSpeedMult * S * spd;
+            const p = clampToArena(e.x + Math.cos(e.ang) * speed * dt,
+              e.y + Math.sin(e.ang) * speed * dt, e.r);
+            e.x = p.x; e.y = p.y;
+          }
+        } else {
+          const remaining = Math.max(1e-3, e.turnDur - e.st);
+          e.ang += wrap(targetAng - e.ang) * Math.min(1, dt / remaining);
+          if (!frozen) {
+            const turnK = Math.max(0, Math.min(1, e.st / e.turnDur));
+            const decelK = Math.min(1, turnK * CFG.dasherDecelRateMult);
+            const recoverSpeed = CFG.dasherSpeed * CFG.dasherRecoverSpeedMult;
+            const speed = (CFG.dasherDashSpeed + (recoverSpeed - CFG.dasherDashSpeed) * decelK) * S * spd;
+            const b = bounceAtWall(e.x + Math.cos(e.ang) * speed * dt,
+              e.y + Math.sin(e.ang) * speed * dt, e.r);
+            e.x = b.x; e.y = b.y;
+            if (b.hit) {
+              e.wallBounce = true;
+              e.ang = targetAng;
+              WH.fx.explode(e.x, e.y, 6, 8, WH.pal(e.blue).glow);
+            }
+          }
+        }
+        if (e.st >= e.turnDur) {
           e.state = 'chase';
+          e.ang = targetAng;
+          e.chaseRamp = 0;
+          e.wallBounce = false;
           e.dcd = rand(CFG.dasherDashCdRange[0], CFG.dasherDashCdRange[1]) * WH.difficulty.cooldownScale(k);
         }
       }
@@ -2766,7 +3066,7 @@
 
   // Level-based picker. L1 crawlers only; L2 adds 35% dashers; L3 adds 25%
   // shooters; L4 adds 15% beamers (capped at beamerMax alive or pending) and
-  // 15% akimbo, with the remaining L4 odds going to shooter/dasher/crawler.
+  // 15% strafers, with the remaining L4 odds going to shooter/dasher/crawler.
   function pickType() {
     const lvl = G.lvl;
     if (lvl <= 1) return 'crawler';
@@ -2778,8 +3078,8 @@
         if (r < CFG.spawnBeamerChance) return 'beamer';
         r -= CFG.spawnBeamerChance;
       }
-      if (r < CFG.spawnAkimboChance) return 'akimbo';
-      r -= CFG.spawnAkimboChance;
+      if (r < CFG.spawnStraferChance) return 'strafer';
+      r -= CFG.spawnStraferChance;
       if (r < CFG.spawnShooterChance) return 'shooter';
       r -= CFG.spawnShooterChance;
       if (r < CFG.spawnDasherChance) return 'dasher';
@@ -2837,8 +3137,9 @@
 
 /* ===== src/systems/xp.js ===== */
 /* xp.js — owns XP/level progression (fixed per-type red-entity XP drops scaled
- * 1x -> 2x over 2 minutes), the upgrade pool (data entries, including
- * Shifter-only Necromancer, Commander, and Knight upgrades), the level-up
+ * 1x -> 2x over 2 minutes), the upgrade pool (universal upgrades incl.
+ * attack size, plus Shifter-exclusive Necromancer, Commander, Speedrunner
+ * and Knight upgrades), the level-up
  * queue, random card options, picking and overlay DOM rendering.
  * Reads: WH.G { xp, need, lvl, picks, mode, options, U, wins, P, t }, WH.CFG,
  *        WH.util.shuffle/lerp, WH.dom { lv, lvCards, stage }, WH.hud.setHint.
@@ -2854,9 +3155,11 @@
   const dom = WH.dom;
 
   const UPGRADES = [
-    { id: 'fire',  name: 'Rapid fire',      desc: '+20% fire rate',               apply() { G.U.fire *= 1.2; } },
-    { id: 'dmg',   name: 'Heavy rounds',    desc: '+1 bullet damage',             apply() { G.U.dmg = (G.U.dmg || 1) + 1; } },
-    { id: 'cd',    name: 'Quick dash',      desc: '-15% dash cooldown',           apply() { G.U.cd *= 0.85; } },
+    { id: 'fire',  name: 'Faster hits',      desc: '+20% attack speed for all attacks', apply() { G.U.fire *= 1.2; } },
+    { id: 'dmg',   name: 'Heavier hits',     desc: '+1 damage for all attacks',        apply() { G.U.dmg = (G.U.dmg || 1) + 1; } },
+    { id: 'atkSize', name: 'Expanded impact', desc: '+25% size for all player attacks',
+      apply() { G.U.atkSize = (G.U.atkSize || 0) + 1; } },
+    { id: 'cd',    name: 'Quick dash',      desc: '-15% stamina recharge time',     apply() { G.U.cd *= 0.85; } },
     { id: 'speed', name: 'Window sprint',   desc: '+12% speed on windows',        apply() { G.U.speed *= 1.12; } },
     { id: 'dash',  name: 'Long dash',       desc: '+15% dash distance',           apply() { G.U.dash *= 1.15; } },
     { id: 'life',  name: 'Sturdy windows',  desc: '+25% gray-window lifetime',
@@ -2868,15 +3171,15 @@
         G.P.hp = Math.min(G.P.maxHp, G.P.hp + 1);
         if (G.P.hp > before) WH.fx.plusBurst(G.P.x, G.P.y, WH.COL.arrow);
       } },
-    { id: 'dashAtk', name: 'Dash strike',   desc: 'Dashing through red entities deals damage and knocks them back (stacks stronger)',
+    { id: 'dashAtk', name: 'Dash strike',   desc: 'Dashing through enemies deals damage and knocks them back (stacks stronger)',
       apply() { G.U.dashAtk = (G.U.dashAtk || 0) + 1; } },
-    { id: 'slow',  name: 'Slowing rounds',  desc: 'Bullets slow red entities by 30% for 2.5s (stacks stronger)',
+    { id: 'slow',  name: 'Slowing rounds',  desc: 'Bullets slow enemies by 30% for 2.5s (stacks stronger)',
       apply() { G.U.slow = (G.U.slow || 0) + 1; } },
     { id: 'regen', name: 'Regeneration',    desc: 'Heal 1 HP every 8s (stacks shorten interval)',
       apply() { G.U.regen = (G.U.regen || 0) + 1; if (G.P) G.P.regenT = WH.player.regenInterval(); } },
-    // Speedrunner-only upgrade: Extra Dash windows become more common.
-    { id: 'extraDashRate', only: 'speedrunner', name: 'Momentum windows', desc: 'Extra Dash windows are 50% more common per stack',
-      apply() { G.U.extraDashRate = (G.U.extraDashRate || 0) + 1; } },
+    // Speedrunner-only upgrade: Extra Dash window ability recharges faster.
+    { id: 'momentum', only: 'speedrunner', name: 'Momentum windows', desc: 'Extra Dash window cooldown -15% per stack',
+      apply() { G.U.momentum = (G.U.momentum || 0) + 1; } },
     // Necromancer-only upgrades: raised-ally health, speed/damage, lifetime.
     { id: 'allyHp', only: 'necromancer', name: 'Reinforced dead', desc: '+25% health for raised blue allies',
       apply() {
@@ -2904,10 +3207,7 @@
     { id: 'allyCount', only: 'commander', name: 'Reinforcement count', desc: '+1 reinforcement per Reinforcements window',
       apply() { G.U.allyCount = (G.U.allyCount || 0) + 1; } },
     { id: 'allyTier', only: 'commander', name: 'Elite reinforcements', desc: 'Improves reinforcement types (shooters most common, beamers rarest)',
-      apply() { G.U.allyTier = (G.U.allyTier || 0) + 1; } },
-    // Knight-only upgrade: larger AoE pulse (matches the reticle radius).
-    { id: 'knightSize', only: 'knight', name: 'Expanded impact', desc: '+25% Knight attack size',
-      apply() { G.U.knightSize = (G.U.knightSize || 0) + 1; } }
+      apply() { G.U.allyTier = (G.U.allyTier || 0) + 1; } }
   ];
 
   // Fixed base XP per red entity type (rarer = larger), reduced 10% overall
@@ -2968,9 +3268,9 @@
  * bursts, afterimage spacing (emitGhosts), screen-shake decay and the drawing
  * of ghosts/particles/flashes.
  * Reads: WH.G { fx, ghosts, shake, t }, WH.CFG, WH.util, WH.COL, WH.dom.ctx.
- * Exposes: WH.fx { explode, flash, ring, plusBurst, bulletExpire, beamSpark,
+ * Exposes: WH.fx { explode, spill, flash, ring, plusBurst, bulletExpire, beamSpark,
  *          beamGlow, beamImpact, emitGhosts, setShake, update, drawGhosts, draw }.
- * plusBurst draws one fully solid non-glowing plus particle with a white center
+ * spill emits solid non-glowing entity-colour hit particles (60% larger, shrinking to 50% while fading out over their lifetime); plusBurst draws one fully solid non-glowing plus particle with a white center
  * and colored outline in the healed entity's color, sized 0.26-0.65 Units;
  * bulletExpire emits four larger, 25%-further-separated, non-glowing fading
  * white/blue-outlined particles; blue dasher ghosts use the blue palette.
@@ -2990,6 +3290,20 @@
       const a = Math.random() * TAU, sp = rand(0.25, 1) * speed * G.S;
       const l = rand(0.35, 0.8);
       G.fx.push({ k: 'dot', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, l, l0: l, s: rand(0.08, 0.2) * G.S, drag: 2.5, c: color });
+    }
+  }
+
+  // Solid non-glowing particles in the entity's body colour, thrown out on
+  // hit so the entity reads as leaking its own colour. 60% larger than the
+  // original 0.07-0.16 S range; each shrinks by 50% and fades over its life.
+  function spill(x, y, color, n) {
+    const S = G.S, count = n == null ? 4 : n;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * TAU, sp = rand(0.35, 1.4) * S, l = rand(0.3, 0.7);
+      G.fx.push({
+        k: 'spill', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        l, l0: l, s: rand(0.07 * 1.6, 0.16 * 1.6) * S, drag: 2.6, c: color
+      });
     }
   }
 
@@ -3078,7 +3392,7 @@
     G.shake = Math.max(0, G.shake - dt);
     for (const p of G.fx) {
       p.l -= dt;
-      if (p.k === 'dot' || p.k === 'plus' || p.k === 'sq' || p.k === 'mini') {
+      if (p.k === 'dot' || p.k === 'plus' || p.k === 'sq' || p.k === 'mini' || p.k === 'spill') {
         p.x += p.vx * dt; p.y += p.vy * dt;
         const f = Math.max(0, 1 - p.drag * dt); p.vx *= f; p.vy *= f;
       }
@@ -3148,6 +3462,14 @@
         ctx.fill();
         ctx.stroke();
         ctx.restore();
+      } else if (p.k === 'spill') {
+        const sz = p.s * (0.5 + 0.5 * k);
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';      // solid non-glowing drop of entity colour
+        ctx.globalAlpha = k;
+        ctx.fillStyle = p.c || COL.red;
+        ctx.beginPath(); ctx.arc(p.x, p.y, sz, 0, TAU); ctx.fill();
+        ctx.restore();
       } else if (p.k === 'mini') {
         const sz = p.s * (0.55 + 0.45 * k);
         ctx.save();
@@ -3201,12 +3523,13 @@
     ctx.globalAlpha = 1;
   }
 
-  WH.fx = { explode, flash, ring, plusBurst, bulletExpire, beamSpark, beamGlow, beamImpact, emitGhosts, setShake, update, drawGhosts, draw };
+  WH.fx = { explode, spill, flash, ring, plusBurst, bulletExpire, beamSpark, beamGlow, beamImpact, emitGhosts, setShake, update, drawGhosts, draw };
 })();
 
 /* ===== src/systems/hud.js ===== */
 /* hud.js — owns the DOM HUD (time, HP, kills, windows, eligible red-entity
- * count / red-entity cap, stranded), the golden XP bar/Lvl label and the hint line.
+ * count / red-entity cap, stranded), the golden XP bar/Lvl label, the
+ * stamina bar (segmented by dash capacity) and the hint line.
  * Reads: WH.G { t, wins, stranded, P, kills, lvl, xp, need, mode }, WH.CFG,
  *        WH.difficulty.target(), eligibleCount(), redCap(), WH.dom.
  * Exposes: WH.hud { update, setHint, fmt, state }.
@@ -3216,16 +3539,32 @@
   const WH = window.WH;
   const G = WH.G;
   const dom = WH.dom;
-  const state = { lastHud: '' };
+  const state = { lastHud: '', segCount: 0 };
 
   function fmt(s) {
     s = Math.floor(s);
     return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   }
 
+  // Keep the stamina fill and segment dividers in sync every frame.
+  function syncStamina() {
+    const P = G.P;
+    if (!P || !dom.staminaFill || !dom.staminaSegs) return;
+    const max = Math.max(1, Math.round(P.staminaMax || 1));
+    if (state.segCount !== max) {
+      state.segCount = max;
+      let segs = '';
+      for (let i = 1; i < max; i++) segs += '<i style="left:' + (i / max * 100) + '%"></i>';
+      dom.staminaSegs.innerHTML = segs;
+    }
+    const frac = Math.max(0, Math.min(1, P.stamina / max));
+    dom.staminaFill.style.width = (Math.round(frac * 10000) / 100) + '%';
+  }
+
   function update() {
+    syncStamina();
     const a = fmt(G.t), b = G.wins.length + ' / ' + WH.difficulty.target(), c = G.stranded.toFixed(1) + 's';
-    const hp = G.P ? G.P.hp + '/' + G.P.maxHp : '';
+    const hp = G.P ? G.P.hp + ' / ' + G.P.maxHp : '';
     const cap = WH.difficulty.eligibleCount() + ' / ' + WH.difficulty.redCap();
     const shifter = WH.shifters.current().name;
     const key = [a, b, c, hp, G.kills, G.lvl, G.xp, G.need, cap, shifter].join('|');
@@ -3252,13 +3591,114 @@
     }
   }
 
-  WH.hud = { update, setHint, fmt, state };
+  WH.hud = { update, setHint, fmt, state, syncStamina };
+})();
+
+/* ===== src/systems/devtools.js ===== */
+/* devtools.js — owns the secret developer tools screen toggled with G:
+ * pauses gameplay (game.js skips update while open), a hideable gray-window
+ * panel with a large restore button, clear all enemies, and center-of-screen
+ * summons for every registered entity type.
+ * Reads: WH.G { dev, keys, dashBuf, shake, entities, pending, redShots, W, H },
+ *        WH.CFG, WH.entityTypes, WH.entity.makeEntity, WH.dom.
+ * Exposes: WH.devtools { init, open, close, toggle, hidePanel, showPanel,
+ *          clearEnemies, summon, isOpen, render }.
+ */
+(function () {
+  'use strict';
+  const WH = window.WH;
+  const G = WH.G;
+  const dom = WH.dom;
+
+  const NAMES = {
+    crawler: 'Crawler', shooter: 'Shooter', strafer: 'Strafer',
+    gunner: 'Gunner', dasher: 'Dasher', beamer: 'Beamer'
+  };
+
+  function isOpen() {
+    return !!(G.dev && G.dev.open);
+  }
+
+  function render() {
+    const open = isOpen();
+    if (dom.devtools) dom.devtools.hidden = !open || !!G.dev.hidden;
+    if (dom.devShow) dom.devShow.hidden = !(open && G.dev.hidden);
+  }
+
+  function open() {
+    if (isOpen()) return;
+    if (!G.dev) G.dev = { open: false, hidden: false };
+    G.dev.open = true; G.dev.hidden = false;
+    G.keys = {}; G.dashBuf = 0; G.shake = 0;                 // clean pause: no held keys/shake leak across it
+    render();
+    if (dom.devHide && dom.devHide.focus) dom.devHide.focus();
+  }
+
+  function close() {
+    if (!isOpen()) return;
+    G.dev.open = false; G.dev.hidden = false;
+    render();
+    if (dom.stage && dom.stage.focus) dom.stage.focus();
+  }
+
+  function toggle() {
+    if (isOpen()) close(); else open();
+  }
+
+  function hidePanel() {
+    if (!isOpen()) return;
+    G.dev.hidden = true;
+    render();
+  }
+
+  function showPanel() {
+    if (!isOpen()) return;
+    G.dev.hidden = false;
+    render();
+    if (dom.devHide && dom.devHide.focus) dom.devHide.focus();
+  }
+
+  // Remove every red entity, pending red spawn telegraph and in-flight red shot;
+  // blue units, windows, blue shots and fx stay. No kills or XP are awarded.
+  function clearEnemies() {
+    G.entities = G.entities.filter(e => e.blue);
+    G.pending = [];
+    G.redShots = [];
+  }
+
+  // Spawn one live red entity at the center of the screen, already past its
+  // spawn-in cooldown so it acts immediately when the game resumes.
+  function summon(type) {
+    if (!WH.entityTypes || !WH.entityTypes[type]) return null;
+    const e = WH.entity.makeEntity(type, G.W / 2, G.H / 2);
+    e.age = WH.CFG.spawnCooldown;
+    G.entities.push(e);
+    return e;
+  }
+
+  function init() {
+    if (dom.devHide) dom.devHide.addEventListener('click', hidePanel);
+    if (dom.devClear) dom.devClear.addEventListener('click', clearEnemies);
+    if (dom.devShowBtn) dom.devShowBtn.addEventListener('click', showPanel);
+    if (dom.devSummon) {
+      const types = WH.entityTypes ? Object.keys(WH.entityTypes) : [];
+      dom.devSummon.innerHTML = types.map(t =>
+        '<button class="dev-btn" data-type="' + t + '">' + (NAMES[t] || t) + '</button>').join('');
+      dom.devSummon.addEventListener('click', e => {
+        const b = e.target.closest ? e.target.closest('[data-type]') : null;
+        if (b) summon(b.dataset.type);
+      });
+    }
+    render();
+  }
+
+  WH.devtools = { init, open, close, toggle, hidePanel, showPanel, clearEnemies, summon, isOpen, render };
 })();
 
 /* ===== src/game.js ===== */
 /* game.js — owns reset(), the per-frame update order, mode handling (select
- * expand/shrink and death pause/spiral collapse), canvas resize/rescaling,
- * the main rAF loop and boot order.
+ * expand/shrink and death pause/spiral collapse), dev-tools pause gating,
+ * canvas resize/rescaling, the main rAF loop and boot order.
  * Reads: WH.G, WH.CFG, WH.dom, WH.COL, all system/entity modules.
  * Exposes: WH.game { reset, update, draw, resize, select, toSelect, deathPlace,
  * withSpiral } and starts the loop on load.
@@ -3278,13 +3718,16 @@
     G.t = 0; G.stranded = 0; G.kills = 0; G.spawnT = 1.5; G.edgeT = 1.5; G.gunnerT = CFG.gunnerEvery; G.lastBlink = -9; G.dashBuf = 0;
     G.capHeld = false; G.deathT = 0;
     G.lvl = 1; G.xp = 0; G.need = CFG.xpFirstLevel; G.picks = 0; G.options = []; G.shake = 0;
-    G.U = { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, slow: 0, regen: 0, extraDashRate: 0, allyHp: 0, allyHaste: 0, necroLife: 0, allyCount: 0, allyTier: 0, knightSize: 0, n: {} };
+    G.U = { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, slow: 0, regen: 0, momentum: 0, allyHp: 0, allyHaste: 0, necroLife: 0, allyCount: 0, allyTier: 0, atkSize: 0, n: {} };
     const sh = WH.shifters.current();
+    G.abilityT = WH.windows.abilityCooldown();                 // first window ability after one full cooldown
     if (sh.startingUpgrades) {
       for (const k of Object.keys(sh.startingUpgrades)) G.U[k] = sh.startingUpgrades[k];
       for (const k of Object.keys(sh.startingUpgrades)) G.U.n[k] = sh.startingUpgrades[k];
     }
+    G.dev = { open: false, hidden: false };
     WH.xp.hideOverlay();
+    if (WH.devtools) WH.devtools.render();
     WH.player.reset();                                        // reset first so placement sees full health
     const cw = G.W / 3, ch = G.H / 3;
     G.wins.push(WH.windows.make(G.W / 2 - cw / 2, G.H / 2 - ch / 2, cw, ch, 'live', 0, 9));
@@ -3305,6 +3748,7 @@
     WH.difficulty.updateCap();
     WH.windows.update(dt);
     WH.windows.updateSpawnTimer(dt, k);
+    WH.windows.updateAbility(dt);
     WH.player.update(dt);
     if (G.mode === 'over') return;
     WH.spawner.update(dt, k);
@@ -3469,6 +3913,7 @@
   }
 
   function init() {
+    WH.devtools.init();
     WH.input.init();
     window.addEventListener('resize', resize);
     resize();
@@ -3478,7 +3923,7 @@
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       tickSelect(dt);
-      if (G.mode === 'play') update(dt);
+      if (G.mode === 'play' && !WH.devtools.isOpen()) update(dt);
       else if (G.mode === 'over') updateOver(dt);
       draw();
       WH.hud.update();
@@ -3491,6 +3936,7 @@
   init();
 })();
 </script>
+
 
 
 

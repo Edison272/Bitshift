@@ -2,9 +2,9 @@
  * bursts, afterimage spacing (emitGhosts), screen-shake decay and the drawing
  * of ghosts/particles/flashes.
  * Reads: WH.G { fx, ghosts, shake, t }, WH.CFG, WH.util, WH.COL, WH.dom.ctx.
- * Exposes: WH.fx { explode, flash, ring, plusBurst, bulletExpire, beamSpark,
+ * Exposes: WH.fx { explode, spill, flash, ring, plusBurst, bulletExpire, beamSpark,
  *          beamGlow, beamImpact, emitGhosts, setShake, update, drawGhosts, draw }.
- * plusBurst draws one fully solid non-glowing plus particle with a white center
+ * spill emits solid non-glowing entity-colour hit particles (60% larger, shrinking to 50% while fading out over their lifetime); plusBurst draws one fully solid non-glowing plus particle with a white center
  * and colored outline in the healed entity's color, sized 0.26-0.65 Units;
  * bulletExpire emits four larger, 25%-further-separated, non-glowing fading
  * white/blue-outlined particles; blue dasher ghosts use the blue palette.
@@ -24,6 +24,20 @@
       const a = Math.random() * TAU, sp = rand(0.25, 1) * speed * G.S;
       const l = rand(0.35, 0.8);
       G.fx.push({ k: 'dot', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, l, l0: l, s: rand(0.08, 0.2) * G.S, drag: 2.5, c: color });
+    }
+  }
+
+  // Solid non-glowing particles in the entity's body colour, thrown out on
+  // hit so the entity reads as leaking its own colour. 60% larger than the
+  // original 0.07-0.16 S range; each shrinks by 50% and fades over its life.
+  function spill(x, y, color, n) {
+    const S = G.S, count = n == null ? 4 : n;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * TAU, sp = rand(0.35, 1.4) * S, l = rand(0.3, 0.7);
+      G.fx.push({
+        k: 'spill', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        l, l0: l, s: rand(0.07 * 1.6, 0.16 * 1.6) * S, drag: 2.6, c: color
+      });
     }
   }
 
@@ -112,7 +126,7 @@
     G.shake = Math.max(0, G.shake - dt);
     for (const p of G.fx) {
       p.l -= dt;
-      if (p.k === 'dot' || p.k === 'plus' || p.k === 'sq' || p.k === 'mini') {
+      if (p.k === 'dot' || p.k === 'plus' || p.k === 'sq' || p.k === 'mini' || p.k === 'spill') {
         p.x += p.vx * dt; p.y += p.vy * dt;
         const f = Math.max(0, 1 - p.drag * dt); p.vx *= f; p.vy *= f;
       }
@@ -182,6 +196,14 @@
         ctx.fill();
         ctx.stroke();
         ctx.restore();
+      } else if (p.k === 'spill') {
+        const sz = p.s * (0.5 + 0.5 * k);
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';      // solid non-glowing drop of entity colour
+        ctx.globalAlpha = k;
+        ctx.fillStyle = p.c || COL.red;
+        ctx.beginPath(); ctx.arc(p.x, p.y, sz, 0, TAU); ctx.fill();
+        ctx.restore();
       } else if (p.k === 'mini') {
         const sz = p.s * (0.55 + 0.45 * k);
         ctx.save();
@@ -235,5 +257,5 @@
     ctx.globalAlpha = 1;
   }
 
-  WH.fx = { explode, flash, ring, plusBurst, bulletExpire, beamSpark, beamGlow, beamImpact, emitGhosts, setShake, update, drawGhosts, draw };
+  WH.fx = { explode, spill, flash, ring, plusBurst, bulletExpire, beamSpark, beamGlow, beamImpact, emitGhosts, setShake, update, drawGhosts, draw };
 })();

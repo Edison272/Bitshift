@@ -50,12 +50,13 @@ const COLORS = {
 };
 
 function makeCtx() {
-  const state = { globalAlpha: 1, lineWidth: 1, shadowBlur: 0, fillStyle: '', strokeStyle: '' };
+  const state = { globalAlpha: 1, lineWidth: 1, shadowBlur: 0, fillStyle: '', strokeStyle: '', lastArcR: 0, lastArcAlpha: 1 };
   return new Proxy(state, {
     get(t, prop) {
       if (prop === 'createLinearGradient' || prop === 'createRadialGradient') {
         return () => ({ addColorStop() {} });
       }
+      if (prop === 'arc') return (x, y, r) => { t.lastArcR = r; t.lastArcAlpha = t.globalAlpha; };
       if (prop in t) return t[prop];
       return function () {};
     },
@@ -131,7 +132,7 @@ function createSim() {
   function pointerMove(x, y) { stageFire('pointermove', { clientX: x, clientY: y }); }
   function pointerDown(x, y) { stageFire('pointerdown', { clientX: x, clientY: y }); }
 
-  return { G, stage, els, win, math, keyDown, keyUp, pointerMove, pointerDown, fireWin, stageFire,
+  return { G, stage, els, win, math, ctx: canvas._ctx, keyDown, keyUp, pointerMove, pointerDown, fireWin, stageFire,
     now: () => clock, advance: ms => { clock += ms; },
     frame() {
       if (!pendingRaf) throw new Error('no pending requestAnimationFrame callback');
@@ -145,7 +146,7 @@ const stats = {
   frames: 0, modes: {}, restarts: 0, rToSelect: 0, picks: 0,
   levelUps: 0, maxLvl: 1, totalKills: 0, maxKills: 0, maxEntities: 0,
   upgradesOwned: 0, maxOptions: 0, beamerSpawned: 0, beamerAimFrames: 0, beamerFireFrames: 0, beamerRecoverFrames: 0,
-  akimboSpawned: 0, shooterSpawned: 0, crawlerSpawned: 0,
+  straferSpawned: 0, shooterSpawned: 0, crawlerSpawned: 0,
   gunnerSpawned: 0, gunnerAimFrames: 0, gunnerFireFrames: 0, gunnerOvalFrames: 0,
   helpfulSpawned: 0, helpfulUsed: 0, helpfulTypes: {},
   shieldFrames: 0, hasteFrames: 0, frozenFrames: 0,
@@ -161,7 +162,7 @@ try {
   sim.win.WH.game.select('vanilla');
   const held = new Set();
   const releases = [];
-  const seenBeamer = new WeakSet(), seenAkimbo = new WeakSet(), seenShooter = new WeakSet(), seenCrawler = new WeakSet(), seenGunner = new WeakSet();
+  const seenBeamer = new WeakSet(), seenStrafer = new WeakSet(), seenShooter = new WeakSet(), seenCrawler = new WeakSet(), seenGunner = new WeakSet();
   const seenHelp = new WeakSet(), seenHelpUsed = new WeakSet();
   let nextRestart = 700 + Math.floor(rng() * 500);
   let pendingPickWait = false, pickDelay = 0, pickCode = null;
@@ -283,7 +284,7 @@ try {
           else if (e.state === 'fire') stats.beamerFireFrames++;
           else if (e.state === 'recover') stats.beamerRecoverFrames++;
         }
-        if (e.type === 'akimbo' && !seenAkimbo.has(e)) { seenAkimbo.add(e); stats.akimboSpawned++; }
+        if (e.type === 'strafer' && !seenStrafer.has(e)) { seenStrafer.add(e); stats.straferSpawned++; }
         if (e.type === 'shooter' && !seenShooter.has(e)) { seenShooter.add(e); stats.shooterSpawned++; }
         if (e.type === 'crawler' && !seenCrawler.has(e)) { seenCrawler.add(e); stats.crawlerSpawned++; }
         if (e.type === 'gunner' && !seenGunner.has(e)) { seenGunner.add(e); stats.gunnerSpawned++; }
@@ -315,7 +316,7 @@ console.log('  total kills: ' + stats.totalKills + ', max kills in a run: ' + st
 console.log('  frames with: blueShots=' + stats.blueShotFrames + ', redShots=' + stats.redShotFrames +
   ', fx=' + stats.fxFrames + ', ghosts=' + stats.ghostFrames);
 console.log('  spawns: crawler=' + stats.crawlerSpawned + ', shooter=' + stats.shooterSpawned +
-  ', akimbo=' + stats.akimboSpawned + ', beamer=' + stats.beamerSpawned);
+  ', strafer=' + stats.straferSpawned + ', beamer=' + stats.beamerSpawned);
 console.log('  beamer aim frames: ' + stats.beamerAimFrames + ', beam frames: ' + stats.beamerFireFrames +
   ', recover frames: ' + stats.beamerRecoverFrames);
 console.log('  gunner spawned: ' + stats.gunnerSpawned + ', aim frames: ' + stats.gunnerAimFrames +
@@ -357,9 +358,9 @@ for (const type of ['shield', 'freeze', 'reinforce', 'extraDash', 'haste']) {
   }
 }
 const isBeamerVariant = /spawnBeamerChance:\s*0\.8\b/.test(html) && /const lvl = 4;/.test(html);
-const isAkimboVariant = /spawnAkimboChance:\s*0\.8\b/.test(html) && /const lvl = 4;/.test(html);
+const isStraferVariant = /spawnStraferChance:\s*0\.8\b/.test(html) && /const lvl = 4;/.test(html);
 const isGunnerVariant = /gunnerEvery:\s*4\b/.test(html);
-const isPatchedVariant = isBeamerVariant || isAkimboVariant || isGunnerVariant;
+const isPatchedVariant = isBeamerVariant || isStraferVariant || isGunnerVariant;
 
 if (stats.helpfulUsed === 0) {
   console.error('sim.js: expected helpful-window effects to be exercised (used=' + stats.helpfulUsed + ')');
@@ -392,7 +393,7 @@ if (stats.helpfulUsed === 0) {
 
 // Deterministic helpful-window effect checks: Vanilla only rolls heal/bonusXp,
 // helper consumption reverts to gray, Bonus XP applies the Shifter XP
-// multiplier, Speedrunner Extra Dash clears cooldown, Gunner Haste lasts 3s,
+// multiplier, Speedrunner Extra Dash fully refills stamina, Gunner Haste lasts 3s,
 // Commander Reinforcements spawns 2-3 crawlers at 75% base stats, and
 // Commander Heal windows heal reinforcements inside the rect.
 {
@@ -421,9 +422,9 @@ if (stats.helpfulUsed === 0) {
 
   pick('speedrunner');
   if (G.P.maxHp !== CFG.hp + CFG.shifters.speedrunnerHpMod) problems.push('speedrunner-hp');
-  G.P.cd = 0.9;
+  G.P.stamina = 0.25;
   enter('extraDash');
-  if (G.P.cd !== 0 || G.wins[0].help !== null) problems.push('extra-dash');
+  if (G.P.stamina !== G.P.staminaMax || G.P.stamina !== 2 || G.wins[0].help !== null) problems.push('extra-dash');
 
   pick('gunner');
   enter('haste');
@@ -566,12 +567,12 @@ if (stats.helpfulUsed === 0) {
 
   fresh();
   G.P.x = 900; G.P.y = 500;
-  const redForAkimbo = WH.entity.makeEntity('crawler', 360, 100);
-  const blueAkimbo = WH.entity.makeEntity('akimbo', 300, 100, true);
-  redForAkimbo.age = 2; blueAkimbo.age = 2; blueAkimbo.shootT = 0;
-  G.entities.push(redForAkimbo, blueAkimbo);
-  WH.entity.updateEntity(blueAkimbo, 1 / 60);
-  if (G.blueShots.length !== 1 || G.redShots.length !== 0) problems.push('blue-akimbo-blue-shot');
+  const redForStrafer = WH.entity.makeEntity('crawler', 360, 100);
+  const blueStrafer = WH.entity.makeEntity('strafer', 300, 100, true);
+  redForStrafer.age = 2; blueStrafer.age = 2; blueStrafer.shootT = 0;
+  G.entities.push(redForStrafer, blueStrafer);
+  WH.entity.updateEntity(blueStrafer, 1 / 60);
+  if (G.blueShots.length !== 1 || G.redShots.length !== 0) problems.push('blue-strafer-blue-shot');
 
   // Red beamer beam stops at the first blue entity in its path without touching
   // the far player, bursting square sparks and a light pulse at the contact point.
@@ -659,7 +660,7 @@ if (stats.helpfulUsed === 0) {
     WH.game.select(id);
     G.mode = 'play'; G.wins.length = 0; G.entities.length = 0; G.pending.length = 0;
     G.blueShots.length = 0; G.redShots.length = 0; G.fx.length = 0; G.keys = {}; G.t = 0;
-    G.P.x = 100; G.P.y = 100; G.P.inv = 0; G.P.hp = G.P.maxHp; G.P.cd = 0; G.P.fire = 999;
+    G.P.x = 100; G.P.y = 100; G.P.inv = 0; G.P.hp = G.P.maxHp; G.P.fire = 999; G.dashBuf = 0;
     G.mouse.x = 200; G.mouse.y = 100;
   }
   function bigWindow() {
@@ -707,25 +708,46 @@ if (stats.helpfulUsed === 0) {
     problems.push('heal-plus-red');
   }
 
-  // Speedrunner-only upgrade raises the relative weight of Extra Dash windows.
+  // All character window ability cooldowns are halved from the original
+  // 10s / 12s / 15s.
+  if (Math.abs(CFG.abilityCooldowns.extraDash - 5) > 1e-12 ||
+      Math.abs(CFG.abilityCooldowns.haste - 6) > 1e-12 ||
+      Math.abs(CFG.abilityCooldowns.reinforce - 7.5) > 1e-12) problems.push('ability-cooldowns-halved');
   fresh('speedrunner');
-  const speedUp = WH.xp.UPGRADES.find(u => u.id === 'extraDashRate');
+  if (Math.abs(WH.windows.abilityCooldown() - 5) > 1e-12) problems.push('speedrunner-ability-cd');
+  fresh('gunner');
+  if (Math.abs(WH.windows.abilityCooldown() - 6) > 1e-12) problems.push('gunner-ability-cd');
+  fresh('commander');
+  if (Math.abs(WH.windows.abilityCooldown() - 7.5) > 1e-12) problems.push('commander-ability-cd');
+
+  // Speedrunner-only upgrade shortens the Extra Dash window-ability cooldown.
+  fresh('speedrunner');
+  const speedUp = WH.xp.UPGRADES.find(u => u.id === 'momentum');
   if (!speedUp || speedUp.only !== 'speedrunner') problems.push('speedrunner-dash-upgrade');
   else {
-    const savedRandom = sim.math.random;
-    const rollAt = frac => {
-      let n = 0;
-      sim.math.random = () => (n++ === 0 ? 0 : frac);          // pass helpful chance, fixed pick
-      return WH.windows.make(0, 0, 10, 10, 'live', 0, 1, false).help;
-    };
-    const before = rollAt(0.67);                               // base 0.8 weight -> Bonus XP
+    const cd0 = WH.windows.abilityCooldown();
     speedUp.apply();
-    const after = rollAt(0.67);                                // 1.2 weight -> Extra Dash
-    sim.math.random = savedRandom;
-    if (G.U.extraDashRate !== 1 || before !== 'bonusXp' || after !== 'extraDash') {
-      problems.push('speedrunner-dash-rate');
+    const cd1 = WH.windows.abilityCooldown();
+    if (G.U.momentum !== 1 || !(cd1 < cd0) ||
+        Math.abs(cd1 / cd0 - (1 - CFG.shifters.speedrunnerAbilityCdStep)) > 1e-12) {
+      problems.push('speedrunner-dash-cooldown');
     }
   }
+  if ('extraDashRate' in G.U) problems.push('old-extra-dash-weight-state');
+
+  // Character window abilities are created as extra helpful windows on their
+  // cooldown instead of being rolled randomly from the Shifter helper pool.
+  fresh('speedrunner');
+  G.wins.length = 0;
+  G.abilityT = 0;
+  WH.windows.updateAbility(1 / 60);
+  const abilityWin = G.wins.find(w => w.abilityWindow);
+  if (!abilityWin || abilityWin.help !== 'extraDash' || G.abilityT <= 0) problems.push('speedrunner-ability-window');
+  else if (WH.windows.abilityCooldown() > 0 && Math.abs(G.abilityT - WH.windows.abilityCooldown()) > 1e-9) {
+    problems.push('speedrunner-ability-cooldown-reset');
+  }
+  if (WH.shifters.defs.vanilla.helpers.join(',') !== 'heal,bonusXp' ||
+      WH.shifters.defs.speedrunner.helpers.join(',') !== 'heal,bonusXp') problems.push('ability-not-random-pool');
 
   // Merged dash upgrade: one upgrade, no dashKb; attack and knockback both scale.
   if (WH.xp.UPGRADES.some(u => u.id === 'dashKb') || !WH.xp.UPGRADES.some(u => u.id === 'dashAtk')) problems.push('dash-merged-pool');
@@ -742,6 +764,58 @@ if (stats.helpfulUsed === 0) {
   const sMove = G.P.x - sx0;
   if (G.P.maxHp !== CFG.hp + CFG.shifters.speedrunnerHpMod) problems.push('speedrunner-hp');
   if (Math.abs(sMove / vMove - CFG.shifters.speedrunnerSpeedMult) > 0.001) problems.push('speedrunner-speed');
+
+  // Stamina dash system: base Shifters have one dash, Speedrunner starts
+  // full with two; dashing consumes one and stamina regenerates over time.
+  if (CFG.dashCharges !== 1 || WH.shifters.defs.speedrunner.dashCount !== 2) problems.push('dash-charge-config');
+  if (Math.abs(CFG.playerOutline - 2.5) > 1e-12) problems.push('player-outline-thickness');
+  fresh('vanilla');
+  if (G.P.stamina !== 1 || G.P.staminaMax !== 1) problems.push('stamina-vanilla-start');
+  fresh('speedrunner');
+  if (G.P.stamina !== 2 || G.P.staminaMax !== 2) problems.push('stamina-speedrunner-start');
+  else {
+    G.P.fire = 999; G.dashBuf = 0.1;
+    WH.player.update(1 / 60);
+    const afterFirst = G.P.stamina;
+    G.P.dashT = 0; G.dashBuf = 0.1;
+    WH.player.update(1 / 60);
+    if (G.P.dashN !== 2 || !(afterFirst < 1.1) || G.P.stamina >= 1) problems.push('speedrunner-two-dashes');
+    G.P.dashT = 0; G.dashBuf = 0.1;
+    WH.player.update(1 / 60);
+    if (G.P.dashN !== 2) problems.push('stamina-blocks-third-dash');
+  }
+  fresh('vanilla');
+  G.P.fire = 999; G.P.stamina = 0;
+  WH.player.update(CFG.dashCooldown / 2);
+  if (Math.abs(G.P.stamina - 0.5) > 1e-9) problems.push('stamina-recharge-rate');
+  WH.player.update(CFG.dashCooldown / 2 + 0.01);
+  if (Math.abs(G.P.stamina - 1) > 1e-9) problems.push('stamina-recharge-cap');
+  fresh('vanilla');
+  G.U.cd = 0.85; G.P.fire = 999; G.P.stamina = 0;
+  WH.player.update(CFG.dashCooldown * 0.85 / 2);
+  if (Math.abs(G.P.stamina - 0.5) > 1e-9) problems.push('quick-dash-stamina-rate');
+  fresh('vanilla');
+  G.P.stamina = 0;
+  if (WH.player.staminaFraction() !== 0 || WH.player.outlineColor() !== WH.COL.dark) problems.push('outline-empty');
+  G.P.stamina = 0.5;
+  if (WH.player.outlineColor() !== WH.COL.dark) problems.push('outline-half-binary');
+  G.P.stamina = 0.999;
+  if (WH.player.outlineColor() !== WH.COL.dark) problems.push('outline-below-one-binary');
+  G.P.stamina = 1;
+  if (WH.player.staminaFraction() !== 1 || WH.player.outlineColor() !== '#fff') problems.push('outline-full');
+  fresh('speedrunner');
+  G.P.stamina = 1;
+  if (WH.player.outlineColor() !== '#fff') problems.push('outline-speedrunner-one-charge');
+  G.P.stamina = 0.5;
+  if (WH.player.outlineColor() !== WH.COL.dark) problems.push('outline-speedrunner-partial');
+  fresh('speedrunner');
+  G.P.stamina = 1;
+  WH.hud.update();
+  if (WH.dom.staminaFill.style.width !== '50%' ||
+      (WH.dom.staminaSegs.innerHTML.match(/<i /g) || []).length !== 1) problems.push('stamina-hud-two-segments');
+  fresh('vanilla');
+  WH.hud.update();
+  if (WH.dom.staminaFill.style.width !== '100%' || WH.dom.staminaSegs.innerHTML !== '') problems.push('stamina-hud-one-segment');
 
   // Knight: +2 HP, Dash strike owned, aim-forward tangent AoE hits in front,
   // knocks back, clears red bullets inside, and leaves behind untouched.
@@ -763,20 +837,32 @@ if (stats.helpfulUsed === 0) {
   G.entities.push(kFront, kBack); G.redShots.push(kBullet);
   WH.player.update(1 / 60);
   if (!(kFront.hp < 10) || kBack.hp !== 10 || !(kFront.kvx > 0) || G.redShots.length !== 0) problems.push('knight-pulse');
-  // Knight base size is 1.4 Units (2 reduced by 30%) plus a Knight-only size upgrade.
-  if (Math.abs(CFG.shifters.knightAoeRadius - 1.4) > 1e-12) problems.push('knight-base-size');
-  const knightUp = WH.xp.UPGRADES.find(u => u.id === 'knightSize');
-  if (!knightUp || knightUp.only !== 'knight') problems.push('knight-size-upgrade');
+  // Universal Expanded impact upgrade: available to every Shifter and scales
+  // bullets, Knight pulses, Gunner heavy blasts, and dash-strike reach.
+  const atkUp = WH.xp.UPGRADES.find(u => u.id === 'atkSize');
+  if (!atkUp || atkUp.only) problems.push('attack-size-upgrade-pool');
   else {
-    const kr0 = WH.player.knightRadius();
-    knightUp.apply();
-    const kr1 = WH.player.knightRadius();
-    if (!(kr1 > kr0) || Math.abs(kr1 / kr0 - (1 + CFG.shifters.knightAoeStep)) > 1e-12) {
-      problems.push('knight-size-scale');
+    fresh('vanilla');
+    const kr0 = WH.player.attackSizeMult(), dr0 = WH.player.dashReach();
+    const dd0 = WH.player.dashDistance();
+    G.U.dashAtk = 1;
+    const drOwned0 = WH.player.dashReach();
+    atkUp.apply();
+    const kr1 = WH.player.attackSizeMult(), dr1 = WH.player.dashReach();
+    if (Math.abs(kr1 - (1 + CFG.attackSizeStep)) > 1e-12 ||
+        Math.abs(dr1 / drOwned0 - (1 + CFG.attackSizeStep)) > 1e-12 ||
+        Math.abs(drOwned0 - dd0 * CFG.dashRangeFrac) > 1e-9 ||
+        Math.abs(dr0 - WH.player.radius() * CFG.dashLegacyMult) > 1e-9) {
+      problems.push('attack-size-general');
     }
   }
   fresh('knight');
-  G.U.knightSize = 1;
+  const krBase = WH.player.knightRadius();
+  atkUp.apply();
+  const krUp = WH.player.knightRadius();
+  if (Math.abs(krUp / krBase - (1 + CFG.attackSizeStep)) > 1e-12) problems.push('attack-size-knight-pulse');
+  fresh('knight');
+  G.U.atkSize = 1;
   const kR2 = WH.player.knightRadius(), pr2 = WH.player.radius();
   const kcx2 = G.P.x + (kR2 + pr2), kcy2 = G.P.y;
   G.P.fire = 0; G.mouse.x = G.P.x + 100; G.mouse.y = G.P.y;
@@ -784,12 +870,23 @@ if (stats.helpfulUsed === 0) {
   kFar2.hp = kFar2.hpMax = 10;
   G.entities.push(kFar2);
   WH.player.update(1 / 60);
-  if (!(kFar2.hp < 10)) problems.push('knight-size-pulse');
+  if (!(kFar2.hp < 10)) problems.push('attack-size-knight-pulse-hit');
 
-  // Knight dash-attack reach scales 1:1 with the 30%-larger entity size.
+  // Dash-strike reach is a general property: 0.6x the current dash distance
+  // when owned (legacy short reach otherwise), scaled by attack size; dash
+  // distance itself is 10% longer.
   fresh('knight');
-  const kReach = WH.player.radius() * CFG.dashRangeMult;
-  if (Math.abs(kReach / (basePlayerR * CFG.dashRangeMult) - 1.3) > 1e-12) problems.push('knight-dash-reach-scale');
+  const kReach = WH.player.dashReach();
+  if (Math.abs(CFG.dashLen - 5.25 * 1.1) > 1e-9 ||
+      Math.abs(kReach - WH.player.dashDistance() * CFG.dashRangeFrac) > 1e-9) {
+    problems.push('dash-reach-distance');
+  }
+  const savedDash = G.U.dash;
+  G.U.dash *= 1.15;
+  if (Math.abs(WH.player.dashReach() / WH.player.dashDistance() - CFG.dashRangeFrac) > 1e-12) {
+    problems.push('dash-reach-follows-distance');
+  }
+  G.U.dash = savedDash;
   G.P.dashActive = true; G.P.dashN = 1; G.P.dx = 1; G.P.dy = 0;
   const kCrawlerR = G.S * CFG.entityScale;
   const dHit = WH.entity.makeEntity('crawler', G.P.x + kCrawlerR + kReach * 0.98, G.P.y);
@@ -836,6 +933,36 @@ if (stats.helpfulUsed === 0) {
   G.entities.push(gNear, gFar);
   WH.projectiles.detonateHeavyShot({ x: gx, y: gy });
   if (!(gNear.hp < 20) || gFar.hp !== 20 || !(gNear.kvx > 0)) problems.push('gunner-heavy-aoe');
+  fresh('gunner');
+  G.U.atkSize = 1;
+  G.blueShots.length = 0; G.P.fire = 0; G.mouse.x = G.P.x + 300; G.mouse.y = G.P.y;
+  WH.player.update(1 / 60);
+  const gShot = G.blueShots[G.blueShots.length - 1];
+  if (!gShot || Math.abs(gShot.scale - WH.player.attackSizeMult()) > 1e-12) problems.push('atk-size-bullet-scale');
+  G.blueShots.length = 0;
+  const gNear2 = WH.entity.makeEntity('crawler', gx + gR * 1.1, gy);
+  const gFar2 = WH.entity.makeEntity('crawler', gx + gR * 1.6, gy);
+  gNear2.hp = gNear2.hpMax = 20; gFar2.hp = gFar2.hpMax = 20;
+  G.entities.push(gNear2, gFar2);
+  WH.projectiles.detonateHeavyShot({ x: gx, y: gy });
+  if (!(gNear2.hp < 20) || gFar2.hp !== 20) problems.push('atk-size-heavy-radius');
+
+  // Heavier hits applies extra damage to dash strikes too.
+  fresh('vanilla');
+  G.U.dashAtk = 1; G.P.dashActive = true; G.P.dashN = 1; G.P.dx = 1; G.P.dy = 0;
+  const dashUnit = WH.util.unit();
+  const dmgTarget = WH.entity.makeEntity('crawler', G.P.x + dashUnit, G.P.y);
+  const hpBeforeDash = dmgTarget.hp;
+  G.entities.push(dmgTarget);
+  WH.entity.updateEntity(dmgTarget, 0);
+  const dashDamageBase = hpBeforeDash - dmgTarget.hp;
+  fresh('vanilla');
+  G.U.dmg = 3; G.U.dashAtk = 1; G.P.dashActive = true; G.P.dashN = 1; G.P.dx = 1; G.P.dy = 0;
+  const dmgTarget2 = WH.entity.makeEntity('crawler', G.P.x + dashUnit, G.P.y);
+  const hpBeforeDash2 = dmgTarget2.hp;
+  G.entities.push(dmgTarget2);
+  WH.entity.updateEntity(dmgTarget2, 0);
+  if (Math.abs((hpBeforeDash2 - dmgTarget2.hp) - (dashDamageBase + 2)) > 1e-9) problems.push('heavier-hits-dash');
 
   // Necromancer: homing shot turns toward nearest red (halved homing
   // strength), 5 degree spread, 0.75s bullet lifetime; kills raise blue allies
@@ -916,7 +1043,184 @@ if (stats.helpfulUsed === 0) {
   }
   if (!WH.xp.UPGRADES.some(u => u.id === 'allyCount' && u.only === 'commander') ||
       !WH.xp.UPGRADES.some(u => u.id === 'allyTier' && u.only === 'commander')) problems.push('commander-upgrades');
-  if (!WH.xp.UPGRADES.some(u => u.id === 'knightSize' && u.only === 'knight')) problems.push('knight-upgrade-pool');
+  if (!WH.xp.UPGRADES.some(u => u.id === 'atkSize' && !u.only)) problems.push('universal-upgrade-pool');
+
+  // Health saturation: full HP keeps full faction colour, 0 HP desaturates
+  // body + outline to 15%; glow stays vivid for danger readability.
+  fresh('vanilla');
+  const satUnit = WH.entity.makeEntity('crawler', 300, 100);
+  satUnit.hp = satUnit.hpMax = 4;
+  if (Math.abs(WH.entity.healthSat(satUnit) - 1) > 1e-12 ||
+      WH.entity.pal(satUnit).body !== WH.pal(false).body) problems.push('saturation-full');
+  satUnit.hp = 2;
+  const halfPal = WH.entity.pal(satUnit);
+  if (Math.abs(WH.entity.healthSat(satUnit) - 0.575) > 1e-12 ||
+      halfPal.body === WH.pal(false).body ||
+      halfPal.glow !== WH.pal(false).glow) problems.push('saturation-half');
+  satUnit.hp = 0;
+  if (Math.abs(WH.entity.healthSat(satUnit) - 0.15) > 1e-12 ||
+      WH.entity.pal(satUnit).body !== WH.util.desat(WH.pal(false).body, 0.15)) problems.push('saturation-dead');
+
+  // Solid non-glowing hit spill in the damaged entity's current body colour.
+  fresh('vanilla');
+  const spillTarget = WH.entity.makeEntity('crawler', 300, 100);
+  spillTarget.hp = spillTarget.hpMax = 4;
+  G.entities.push(spillTarget); G.fx.length = 0;
+  WH.entity.hurtRed(spillTarget, 1);
+  const spilt = G.fx.filter(f => f.k === 'spill');
+  if (spillTarget.hp !== 3 || spilt.length !== 4 ||
+      spilt.some(f => f.c !== WH.entity.pal(spillTarget).body) ||
+      spilt.some(f => f.s < 0.112 * G.S - 1e-9 || f.s > 0.256 * G.S + 1e-9) ||
+      G.fx.some(f => f.k === 'dot')) problems.push('solid-hit-spill');
+  // Spill particles shrink to 50% and fade linearly over their lifetime.
+  const spillP = { k: 'spill', x: 10, y: 10, vx: 0, vy: 0, l: 0.25, l0: 1, s: 20, drag: 0, c: '#ff0000' };
+  G.fx = [spillP];
+  sim.ctx.lastArcR = 0; sim.ctx.lastArcAlpha = 1;
+  WH.fx.draw();
+  if (Math.abs(sim.ctx.lastArcR - (20 * (0.5 + 0.5 * 0.25))) > 1e-9 ||
+      Math.abs(sim.ctx.lastArcAlpha - 0.25) > 1e-9) problems.push('spill-shrink-fade');
+  spillP.l = 0.0001;
+  WH.fx.draw();
+  if (Math.abs(sim.ctx.lastArcR - 10) > 0.01 || !(sim.ctx.lastArcAlpha < 0.001)) problems.push('spill-end-half-faded');
+
+  // Dasher phasing: a charging dasher overlaps entities with no separation,
+  // while ordinary overlap still separates.
+  fresh('vanilla');
+  const phaseDasher = WH.entity.makeEntity('dasher', 300, 100);
+  phaseDasher.state = 'charge';
+  const phaseCrawler = WH.entity.makeEntity('crawler', 300 + phaseDasher.r * 0.5, 100);
+  G.entities.push(phaseDasher, phaseCrawler);
+  const pdX = phaseDasher.x, pcX = phaseCrawler.x;
+  WH.entity.separateEntities();
+  if (phaseDasher.x !== pdX || phaseCrawler.x !== pcX) problems.push('dasher-charge-phasing');
+  phaseDasher.state = 'chase';
+  WH.entity.separateEntities();
+  if (phaseDasher.x === pdX && phaseCrawler.x === pcX) problems.push('dasher-separation-after-charge');
+
+  // Dasher dash travel increased 30% (15.21 S), and charging is gated at
+  // half of that total travel distance.
+  fresh('vanilla');
+  if ('dasherRange' in CFG ||
+      Math.abs(CFG.dasherDashSpeed * CFG.dasherDashTime - 15.21) > 1e-9) problems.push('dasher-travel-config');
+  G.P.x = 100; G.P.y = 300;
+  const reachDasher = WH.entity.makeEntity('dasher', 200, 300);
+  reachDasher.age = 2; reachDasher.state = 'chase'; reachDasher.dcd = 0;
+  const dashTravel = CFG.dasherDashSpeed * CFG.dasherDashTime * G.S;
+  G.entities.push(reachDasher);
+  G.P.x = reachDasher.x + dashTravel * 0.5 + G.S * 0.5; G.P.y = reachDasher.y;
+  WH.entity.updateEntity(reachDasher, 1 / 60);
+  if (reachDasher.state !== 'chase') problems.push('dasher-charge-outside-half');
+  reachDasher.x = 200; reachDasher.y = 300; reachDasher.state = 'chase'; reachDasher.dcd = 0; reachDasher.ang = 0;
+  G.P.x = reachDasher.x + dashTravel * 0.5 - G.S * 0.5; G.P.y = reachDasher.y;
+  WH.entity.updateEntity(reachDasher, 1 / 60);
+  if (reachDasher.state !== 'charge') problems.push('dasher-charge-inside-half');
+
+  // Dasher post-dash recover starts at dash speed and decelerates smoothly
+  // to the slower recovery speed as it steers its heading back toward the
+  // target over a randomized 1.5-2s window, curving rather than sliding
+  // straight; chase then ramps speed back up to full chase speed.
+  fresh('vanilla');
+  G.P.x = 100; G.P.y = 100;
+  const dasher = WH.entity.makeEntity('dasher', 300, 100);
+  dasher.age = 2; dasher.state = 'dash'; dasher.st = CFG.dasherDashTime - 0.001;
+  dasher.dvx = CFG.dasherDashSpeed * G.S; dasher.dvy = 0; dasher.ang = 0;
+  G.entities.push(dasher);
+  WH.entity.updateEntity(dasher, 0.01);
+  if (dasher.state !== 'recover' || !(dasher.turnDur >= CFG.dasherTurnMin && dasher.turnDur <= CFG.dasherTurnMax)) {
+    problems.push('dasher-recover-start');
+  } else {
+    dasher.turnDur = 1.5;
+    const x0 = dasher.x, a0 = dasher.ang;
+    let firstDist = 0, lastDist = 0, lastRecoverStep = 0, midRecoverStep = 0, p10x = 0, p10y = 0, h1 = 0, h2 = 0, a1 = 0;
+    for (let i = 0; i < 110 && dasher.state === 'recover'; i++) {
+      const px = dasher.x, py = dasher.y;
+      WH.entity.updateEntity(dasher, 1 / 60);
+      const dist = Math.hypot(dasher.x - px, dasher.y - py);
+      lastRecoverStep = dist;
+      if (i === 44) midRecoverStep = dist;
+      if (i < 5) firstDist += dist;
+      if (i >= 85) lastDist += dist;
+      if (i === 9) {
+        const dx1 = dasher.x - x0, dy1 = dasher.y - 100;
+        h1 = Math.atan2(dy1, dx1);
+        a1 = dasher.ang; p10x = dasher.x; p10y = dasher.y;
+      }
+      if (i === 29) {
+        const dx2 = dasher.x - p10x, dy2 = dasher.y - p10y;
+        h2 = Math.atan2(dy2, dx2);
+      }
+    }
+    const stepCount = 5 / 60;
+    const earlySpeed = firstDist / stepCount / G.S;
+    const lateSpeed = lastDist / stepCount / G.S;
+    const lastRecoverSpeed = lastRecoverStep * 60 / G.S;
+    const midRecoverSpeed = midRecoverStep * 60 / G.S;
+    const recSpeed = CFG.dasherSpeed * CFG.dasherRecoverSpeedMult;
+    const expectedMid = recSpeed + (CFG.dasherDashSpeed - recSpeed) *
+      (1 - Math.min(1, 0.5 * CFG.dasherDecelRateMult));
+    if (!(firstDist > 0) || !(a1 !== a0) || !(h2 > h1 + 0.05)) problems.push('dasher-recover-curve');
+    if (!(earlySpeed > CFG.dasherSpeed * 3) || earlySpeed > CFG.dasherDashSpeed * 1.05 ||
+        !(lateSpeed < earlySpeed * 0.5) || Math.abs(lastRecoverSpeed - recSpeed) > 0.1) {
+      problems.push('dasher-recover-decel');
+    }
+    if (Math.abs(CFG.dasherDecelRateMult - 1.6) > 1e-9 ||
+        Math.abs(midRecoverSpeed - expectedMid) > 0.15) problems.push('dasher-decel-rate');
+    if (dasher.state !== 'chase') problems.push('dasher-recover-finish');
+    let chaseFirst = 0, chaseLast = 0;
+    for (let i = 0; i < 100 && dasher.state === 'chase'; i++) {
+      const px = dasher.x, py = dasher.y;
+      WH.entity.updateEntity(dasher, 1 / 60);
+      const dist = Math.hypot(dasher.x - px, dasher.y - py);
+      if (i < 5) chaseFirst += dist;
+      if (i >= 95) chaseLast += dist;
+    }
+    const firstChaseSpeed = chaseFirst / stepCount / G.S;
+    const lastChaseSpeed = chaseLast / stepCount / G.S;
+    if (dasher.state !== 'chase' || !(firstChaseSpeed < CFG.dasherSpeed * 0.75) ||
+        !(lastChaseSpeed > firstChaseSpeed * 1.25) ||
+        Math.abs(lastChaseSpeed - CFG.dasherSpeed) > 0.15) problems.push('dasher-chase-reaccel');
+    const toTarget = Math.atan2(G.P.y - dasher.y, G.P.x - dasher.x);
+    if (Math.abs(WH.util.wrap(dasher.ang - toTarget)) > 1e-9) problems.push('dasher-chase-facing');
+
+    // Wall crash during recover: deceleration stops immediately, the dasher
+    // bounces inward off the wall, and follows its target at recovery speed
+    // for the rest of the recovery duration.
+    fresh('vanilla');
+    G.P.x = 100; G.P.y = G.H / 2;
+    const wallDasher = WH.entity.makeEntity('dasher', 100, 100);
+    wallDasher.age = 2; wallDasher.state = 'recover'; wallDasher.st = 0;
+    wallDasher.turnDur = 1.5; wallDasher.wallBounce = false; wallDasher.ang = 0;
+    wallDasher.x = G.W - wallDasher.r - 2; wallDasher.y = G.H / 2;
+    G.entities.push(wallDasher);
+    WH.entity.updateEntity(wallDasher, 1 / 60);
+    if (!wallDasher.wallBounce || wallDasher.state !== 'recover' ||
+        wallDasher.x > G.W - wallDasher.r + 1e-9 ||
+        Math.abs(WH.util.wrap(wallDasher.ang - Math.PI)) > 1e-6) problems.push('dasher-wall-crash');
+    const crashX = wallDasher.x;
+    let followDist = 0;
+    for (let i = 0; i < 5; i++) {
+      const px = wallDasher.x, py = wallDasher.y;
+      WH.entity.updateEntity(wallDasher, 1 / 60);
+      followDist += Math.hypot(wallDasher.x - px, wallDasher.y - py);
+    }
+    const followSpeed = followDist / (5 / 60) / G.S;
+    if (!(wallDasher.x < crashX) || !wallDasher.wallBounce ||
+        Math.abs(followSpeed - recSpeed) > 0.15) problems.push('dasher-wall-follow-speed');
+    for (let i = 0; i < 120 && wallDasher.state === 'recover'; i++) WH.entity.updateEntity(wallDasher, 1 / 60);
+    if (wallDasher.state !== 'chase' || wallDasher.wallBounce) problems.push('dasher-wall-recover-finish');
+
+    // Mid-dash wall crash also bounces into recovery instead of riding the wall.
+    fresh('vanilla');
+    G.P.x = 100; G.P.y = G.H / 2;
+    const dashWall = WH.entity.makeEntity('dasher', 100, 100);
+    dashWall.age = 2; dashWall.state = 'dash'; dashWall.st = 0;
+    dashWall.x = G.W - dashWall.r - 2; dashWall.y = G.H / 2;
+    dashWall.dvx = CFG.dasherDashSpeed * G.S; dashWall.dvy = 0; dashWall.ang = 0;
+    G.entities.push(dashWall);
+    WH.entity.updateEntity(dashWall, 1 / 60);
+    if (dashWall.state !== 'recover' || !dashWall.wallBounce ||
+        dashWall.x > G.W - dashWall.r + 1e-9) problems.push('dasher-wall-dash-crash');
+  }
 
   if (problems.length) {
     console.error('sim.js: deterministic Shifter checks failed: ' + problems.join(', '));
@@ -951,6 +1255,8 @@ if (stats.helpfulUsed === 0) {
   G.pending.push({ type: 'dasher', x: 400, y: 100, t: 0.5, dur: 1.1 });
   WH.hud.update();
   if (WH.dom.hCap.textContent !== '2 / 8') problems.push('hud-cap:"' + WH.dom.hCap.textContent + '"');
+  if (WH.dom.hHp.textContent !== '4 / 4') problems.push('hud-hp:"' + WH.dom.hHp.textContent + '"');
+  if (!/<span class="lab">Enemies<\/span>/.test(html) || /Red Entities/.test(html)) problems.push('hud-enemies-label');
 
   if (problems.length) {
     console.error('sim.js: deterministic cap/XP/HUD check failed: ' + problems.join(', '));
@@ -960,7 +1266,7 @@ if (stats.helpfulUsed === 0) {
 }
 
 // Deterministic checks of the level-gated picker thresholds (skip on patched variants).
-if (!isBeamerVariant && !isAkimboVariant) {
+if (!isBeamerVariant && !isStraferVariant) {
   const WH = sim.win.WH;
   const G = sim.G;
   const prevRandom = sim.math.random;
@@ -978,13 +1284,13 @@ if (!isBeamerVariant && !isAkimboVariant) {
   expect(1, 0.99, 'crawler');
   expect(2, 0.1, 'dasher'); expect(2, 0.5, 'crawler');
   expect(3, 0.1, 'shooter'); expect(3, 0.3, 'dasher'); expect(3, 0.9, 'crawler');
-  expect(4, 0.10, 'beamer'); expect(4, 0.22, 'akimbo'); expect(4, 0.40, 'shooter');
+  expect(4, 0.10, 'beamer'); expect(4, 0.22, 'strafer'); expect(4, 0.40, 'shooter');
   expect(4, 0.70, 'dasher'); expect(4, 0.95, 'crawler');
-  expect(4, 0.10, 'akimbo', [{ type: 'beamer' }, { type: 'beamer' }]);
+  expect(4, 0.10, 'strafer', [{ type: 'beamer' }, { type: 'beamer' }]);
   expect(4, 0.20, 'shooter', [{ type: 'beamer' }, { type: 'beamer' }]);
   expect(4, 0.50, 'dasher', [{ type: 'beamer' }, { type: 'beamer' }]);
   expect(4, 0.95, 'crawler', [{ type: 'beamer' }, { type: 'beamer' }]);
-  expect(4, 0.10, 'akimbo', [{ type: 'beamer' }], [{ type: 'beamer' }]);
+  expect(4, 0.10, 'strafer', [{ type: 'beamer' }], [{ type: 'beamer' }]);
   sim.math.random = prevRandom;
   G.lvl = saved.lvl; G.entities = saved.entities; G.pending = saved.pending;
   if (failures.length) {
@@ -999,8 +1305,8 @@ if (isBeamerVariant && (stats.beamerSpawned === 0 || stats.beamerFireFrames === 
     stats.beamerSpawned + ', beamFrames=' + stats.beamerFireFrames + ')');
   process.exit(1);
 }
-if (isAkimboVariant && stats.akimboSpawned === 0) {
-  console.error('sim.js: akimbo variant did not spawn any akimbos');
+if (isStraferVariant && stats.straferSpawned === 0) {
+  console.error('sim.js: strafer variant did not spawn any strafers');
   process.exit(1);
 }
 if (isGunnerVariant && (stats.gunnerSpawned === 0 || stats.gunnerAimFrames === 0 ||
@@ -1090,4 +1396,113 @@ if (isGunnerVariant && (stats.gunnerSpawned === 0 || stats.gunnerAimFrames === 0
     process.exit(1);
   }
   console.log('  selection/death transition + R-to-select check: OK');
+}
+
+// Deterministic dev-tools check: G opens during play and pauses simulation,
+// the panel can be hidden/restored without resuming, summon adds a ready red
+// entity at screen center, clear removes red entities/pending/red shots while
+// keeping blue units, and G closes/resumes. G is ignored outside play.
+{
+  const WH = sim.win.WH, G = sim.G, CFG = WH.CFG, dom = WH.dom, els = sim.els;
+  const problems = [];
+  function step(seconds) {
+    const n = Math.max(1, Math.ceil(seconds * 60 - 1e-6));
+    for (let i = 0; i < n; i++) { sim.advance(1000 / 60); sim.frame(); }
+  }
+  if (!/id="devtools"/.test(html) || !/id="devShowBtn"/.test(html) || !/Developer Tools/.test(html)) {
+    problems.push('devtools-markup');
+  }
+  if (!els.devtools || !els.devShow || !els.devShowBtn || !els.devHide || !els.devClear || !els.devSummon) {
+    problems.push('devtools-dom-refs');
+  }
+  if (!/\.dev-body\s*\{[^}]*overflow-y:\s*auto/.test(html)) problems.push('devtools-scroll');
+  if (!/\.dev-show\s*\{[^}]*left:\s*0/.test(html)) problems.push('devtools-show-left');
+
+  // Ignored outside play (selection screen).
+  G.mode = 'select';
+  sim.keyDown('KeyG'); sim.keyUp('KeyG');
+  if (G.dev.open || !els.devtools.hidden) problems.push('G-outside-play');
+
+  WH.game.select('vanilla');
+  G.mode = 'play'; G.t = 5; G.wins.length = 0; G.entities.length = 0;
+  G.pending.length = 0; G.redShots.length = 0; G.blueShots.length = 0; G.fx.length = 0;
+  G.P.inv = 0;
+  const runner = WH.entity.makeEntity('crawler', 300, 200);
+  runner.age = CFG.spawnCooldown;
+  G.entities.push(runner);
+
+  // G opens the dev tools and pauses gameplay.
+  sim.keyDown('KeyG'); sim.keyUp('KeyG');
+  if (!G.dev.open || els.devtools.hidden || !els.devShow.hidden) problems.push('G-opens');
+  const tOpen = G.t, rx = runner.x, ry = runner.y;
+  sim.keyDown('KeyW'); sim.keyDown('KeyR'); sim.keyUp('KeyR');
+  sim.pointerDown(400, 300);
+  step(0.5);
+  if (G.t !== tOpen || runner.x !== rx || runner.y !== ry) problems.push('paused-simulation');
+  if (G.mode !== 'play') problems.push('paused-R-ignored');
+  if (G.keys.KeyW) problems.push('paused-input-swallowed');
+
+  // Summon buttons exist for every registered entity type; summon puts a
+  // ready red entity at screen center.
+  for (const type of Object.keys(WH.entityTypes)) {
+    if (els.devSummon.innerHTML.indexOf('data-type="' + type + '"') < 0) problems.push('summon-button-' + type);
+  }
+  const summoned = WH.devtools.summon('dasher');
+  if (!summoned || summoned.type !== 'dasher' || summoned.blue || summoned.x !== G.W / 2 ||
+      summoned.y !== G.H / 2 || summoned.age < CFG.spawnCooldown || G.entities.indexOf(summoned) < 0) {
+    problems.push('summon-center');
+  }
+  const summonClick = els.devSummon.listeners.click && els.devSummon.listeners.click[0];
+  if (summonClick) {
+    summonClick({ target: { closest: () => ({ dataset: { type: 'shooter' } }) } });
+    if (!G.entities.some(e => e.type === 'shooter' && !e.blue && e.x === G.W / 2 && e.y === G.H / 2)) {
+      problems.push('summon-click');
+    }
+  }
+
+  // Clear all enemies drops red entities, pending and red shots; keeps blue.
+  const blue = WH.entity.makeEntity('crawler', 320, 220, true);
+  blue.age = CFG.spawnCooldown;
+  G.entities.push(blue);
+  G.pending.push({ type: 'crawler', x: 50, y: 50, t: 0, dur: 1 });
+  G.redShots.push({ x: 10, y: 10, vx: 1, vy: 0, r: 3, dead: false });
+  WH.devtools.clearEnemies();
+  if (G.entities.length !== 1 || G.entities[0] !== blue) problems.push('clear-enemies');
+  if (G.pending.length !== 0 || G.redShots.length !== 0) problems.push('clear-pending-shots');
+
+  // Hide shows the large restore button while staying paused; restore works.
+  const hideClick = els.devHide.listeners.click && els.devHide.listeners.click[0];
+  if (!hideClick) problems.push('hide-listener');
+  else {
+    hideClick();
+    if (!G.dev.open || !G.dev.hidden || !els.devtools.hidden || els.devShow.hidden) problems.push('hide-panel');
+    step(0.3);
+    if (G.t !== tOpen) problems.push('hidden-still-paused');
+    const showClick = els.devShowBtn.listeners.click && els.devShowBtn.listeners.click[0];
+    if (!showClick) problems.push('show-listener');
+    else {
+      showClick();
+      if (!G.dev.open || G.dev.hidden || els.devtools.hidden || !els.devShow.hidden) problems.push('show-panel');
+      step(0.2);
+      if (G.t !== tOpen) problems.push('shown-still-paused');
+    }
+  }
+
+  // G closes and resumes the game.
+  sim.keyUp('KeyW');
+  sim.keyDown('KeyG'); sim.keyUp('KeyG');
+  if (G.dev.open || !els.devtools.hidden || !els.devShow.hidden) problems.push('G-closes');
+  step(0.25);
+  if (!(G.t > tOpen + 0.15)) problems.push('G-resumes');
+
+  // toSelect() also closes dev tools and clears the overlays.
+  WH.devtools.open();
+  WH.game.toSelect();
+  if (G.dev.open || G.dev.hidden || !els.devtools.hidden || !els.devShow.hidden) problems.push('toSelect-closes-dev');
+
+  if (problems.length) {
+    console.error('sim.js: dev-tools check failed: ' + problems.join(', '));
+    process.exit(1);
+  }
+  console.log('  dev-tools toggle / pause / hide / summon / clear check: OK');
 }

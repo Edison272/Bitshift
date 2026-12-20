@@ -14,7 +14,7 @@
 
   // Level-based picker. L1 crawlers only; L2 adds 35% dashers; L3 adds 25%
   // shooters; L4 adds 15% beamers (capped at beamerMax alive or pending) and
-  // 15% akimbo, with the remaining L4 odds going to shooter/dasher/crawler.
+  // 15% strafers, with the remaining L4 odds going to shooter/dasher/crawler.
   function pickType() {
     const lvl = G.lvl;
     if (lvl <= 1) return 'crawler';
@@ -26,8 +26,8 @@
         if (r < CFG.spawnBeamerChance) return 'beamer';
         r -= CFG.spawnBeamerChance;
       }
-      if (r < CFG.spawnAkimboChance) return 'akimbo';
-      r -= CFG.spawnAkimboChance;
+      if (r < CFG.spawnStraferChance) return 'strafer';
+      r -= CFG.spawnStraferChance;
       if (r < CFG.spawnShooterChance) return 'shooter';
       r -= CFG.spawnShooterChance;
       if (r < CFG.spawnDasherChance) return 'dasher';

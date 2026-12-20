@@ -1,6 +1,7 @@
 /* xp.js — owns XP/level progression (fixed per-type red-entity XP drops scaled
- * 1x -> 2x over 2 minutes), the upgrade pool (data entries, including
- * Shifter-only Necromancer, Commander, and Knight upgrades), the level-up
+ * 1x -> 2x over 2 minutes), the upgrade pool (universal upgrades incl.
+ * attack size, plus Shifter-exclusive Necromancer, Commander, Speedrunner
+ * and Knight upgrades), the level-up
  * queue, random card options, picking and overlay DOM rendering.
  * Reads: WH.G { xp, need, lvl, picks, mode, options, U, wins, P, t }, WH.CFG,
  *        WH.util.shuffle/lerp, WH.dom { lv, lvCards, stage }, WH.hud.setHint.
@@ -16,9 +17,11 @@
   const dom = WH.dom;
 
   const UPGRADES = [
-    { id: 'fire',  name: 'Rapid fire',      desc: '+20% fire rate',               apply() { G.U.fire *= 1.2; } },
-    { id: 'dmg',   name: 'Heavy rounds',    desc: '+1 bullet damage',             apply() { G.U.dmg = (G.U.dmg || 1) + 1; } },
-    { id: 'cd',    name: 'Quick dash',      desc: '-15% dash cooldown',           apply() { G.U.cd *= 0.85; } },
+    { id: 'fire',  name: 'Faster hits',      desc: '+20% attack speed for all attacks', apply() { G.U.fire *= 1.2; } },
+    { id: 'dmg',   name: 'Heavier hits',     desc: '+1 damage for all attacks',        apply() { G.U.dmg = (G.U.dmg || 1) + 1; } },
+    { id: 'atkSize', name: 'Expanded impact', desc: '+25% size for all player attacks',
+      apply() { G.U.atkSize = (G.U.atkSize || 0) + 1; } },
+    { id: 'cd',    name: 'Quick dash',      desc: '-15% stamina recharge time',     apply() { G.U.cd *= 0.85; } },
     { id: 'speed', name: 'Window sprint',   desc: '+12% speed on windows',        apply() { G.U.speed *= 1.12; } },
     { id: 'dash',  name: 'Long dash',       desc: '+15% dash distance',           apply() { G.U.dash *= 1.15; } },
     { id: 'life',  name: 'Sturdy windows',  desc: '+25% gray-window lifetime',
@@ -30,15 +33,15 @@
         G.P.hp = Math.min(G.P.maxHp, G.P.hp + 1);
         if (G.P.hp > before) WH.fx.plusBurst(G.P.x, G.P.y, WH.COL.arrow);
       } },
-    { id: 'dashAtk', name: 'Dash strike',   desc: 'Dashing through red entities deals damage and knocks them back (stacks stronger)',
+    { id: 'dashAtk', name: 'Dash strike',   desc: 'Dashing through enemies deals damage and knocks them back (stacks stronger)',
       apply() { G.U.dashAtk = (G.U.dashAtk || 0) + 1; } },
-    { id: 'slow',  name: 'Slowing rounds',  desc: 'Bullets slow red entities by 30% for 2.5s (stacks stronger)',
+    { id: 'slow',  name: 'Slowing rounds',  desc: 'Bullets slow enemies by 30% for 2.5s (stacks stronger)',
       apply() { G.U.slow = (G.U.slow || 0) + 1; } },
     { id: 'regen', name: 'Regeneration',    desc: 'Heal 1 HP every 8s (stacks shorten interval)',
       apply() { G.U.regen = (G.U.regen || 0) + 1; if (G.P) G.P.regenT = WH.player.regenInterval(); } },
-    // Speedrunner-only upgrade: Extra Dash windows become more common.
-    { id: 'extraDashRate', only: 'speedrunner', name: 'Momentum windows', desc: 'Extra Dash windows are 50% more common per stack',
-      apply() { G.U.extraDashRate = (G.U.extraDashRate || 0) + 1; } },
+    // Speedrunner-only upgrade: Extra Dash window ability recharges faster.
+    { id: 'momentum', only: 'speedrunner', name: 'Momentum windows', desc: 'Extra Dash window cooldown -15% per stack',
+      apply() { G.U.momentum = (G.U.momentum || 0) + 1; } },
     // Necromancer-only upgrades: raised-ally health, speed/damage, lifetime.
     { id: 'allyHp', only: 'necromancer', name: 'Reinforced dead', desc: '+25% health for raised blue allies',
       apply() {
@@ -66,10 +69,7 @@
     { id: 'allyCount', only: 'commander', name: 'Reinforcement count', desc: '+1 reinforcement per Reinforcements window',
       apply() { G.U.allyCount = (G.U.allyCount || 0) + 1; } },
     { id: 'allyTier', only: 'commander', name: 'Elite reinforcements', desc: 'Improves reinforcement types (shooters most common, beamers rarest)',
-      apply() { G.U.allyTier = (G.U.allyTier || 0) + 1; } },
-    // Knight-only upgrade: larger AoE pulse (matches the reticle radius).
-    { id: 'knightSize', only: 'knight', name: 'Expanded impact', desc: '+25% Knight attack size',
-      apply() { G.U.knightSize = (G.U.knightSize || 0) + 1; } }
+      apply() { G.U.allyTier = (G.U.allyTier || 0) + 1; } }
   ];
 
   // Fixed base XP per red entity type (rarer = larger), reduced 10% overall

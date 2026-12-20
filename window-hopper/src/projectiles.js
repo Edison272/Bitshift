@@ -5,7 +5,7 @@
  * or blue unit), drawing.
  * Reads: WH.G { blueShots, redShots, entities, P, W, H, S }, WH.CFG, WH.COL, WH.dom.ctx.
  * Exposes: WH.projectiles { spawnPlayerShot, spawnRedShot, spawnRedShotAt,
- *          spawnAkimboShot, spawnBlueShot, spawnGunnerShot, updateBlueShots,
+ *          spawnStraferShot, spawnBlueShot, spawnGunnerShot, updateBlueShots,
  *          updateRedShots, drawRedShot, drawBlueShot }.
  */
 (function () {
@@ -48,12 +48,12 @@
     });
   }
 
-  // Akimbo fires one bullet from the selected side barrel (-1 left, +1 right).
+  // Strafer fires one bullet from the selected side barrel (-1 left, +1 right).
   // Red instances add to red shots; blue instances add to blue shots.
-  function spawnAkimboShot(e, ux, uy, side) {
+  function spawnStraferShot(e, ux, uy, side) {
     const r = e.r, px = -uy, py = ux;
-    const off = r * CFG.akimboGunOffset;
-    const fwd = r * (CFG.akimboGunGx + CFG.akimboGunLen);
+    const off = r * CFG.straferGunOffset;
+    const fwd = r * (CFG.straferGunGx + CFG.straferGunLen);
     const x = e.x + ux * fwd + px * off * side, y = e.y + uy * fwd + py * off * side;
     const dmg = CFG.blueShotDmg * (e.dmgMult == null ? 1 : e.dmgMult);
     if (e.blue) spawnBlueShotAt(x, y, ux, uy, dmg);
@@ -90,10 +90,10 @@
   }
 
   // Gunner heavy shot detonation: damages and knocks back every red entity
-  // within 2 Units (2 crawler diameters), with increased damage.
+  // within 2 Units (2 crawler diameters) scaled by universal attack size.
   function detonateHeavyShot(b) {
     const S = G.S, unit = WH.util.unit();
-    const R = CFG.shifters.gunnerHeavyRadius * unit;
+    const R = CFG.shifters.gunnerHeavyRadius * unit * WH.player.attackSizeMult();
     const dmg = (G.U.dmg || 1) * CFG.shifters.gunnerHeavyDmgMult;
     const targets = G.entities.filter(e => !e.blue && e.hp > 0 &&
       Math.hypot(e.x - b.x, e.y - b.y) <= R + e.r);
@@ -166,7 +166,7 @@
         if (Math.hypot(b.x - e.x, b.y - e.y) < e.r + S * 0.2 * (b.scale || 1)) {
           e.hp -= (b.dmg || G.U.dmg || 1); e.hit = 0.07; b.dead = true;
           if (G.U.slow > 0 && !b.blueShot) e.slowT = CFG.slowTime;
-          WH.fx.explode(b.x, b.y, 3, 5);
+          WH.fx.spill(b.x, b.y, WH.entity.pal(e).body, 3);
           if (e.hp <= 0) WH.entity.killEntity(e);
           break;
         }
@@ -236,7 +236,7 @@
   }
 
   WH.projectiles = {
-    spawnPlayerShot, spawnRedShot, spawnRedShotAt, spawnAkimboShot, spawnBlueShot, spawnGunnerShot,
+    spawnPlayerShot, spawnRedShot, spawnRedShotAt, spawnStraferShot, spawnBlueShot, spawnGunnerShot,
     updateBlueShots, updateRedShots, drawRedShot, drawBlueShot, detonateHeavyShot
   };
 })();
