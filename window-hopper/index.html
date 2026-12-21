@@ -1,14 +1,16 @@
 <!doctype html>
-<!-- index.html — dev entry point: markup, responsive safe-area CSS, single dark theme token setup, HUD, XP bar, level-up overlay and ordered classic script tags. -->
+<!-- index.html — dev entry point: markup, responsive safe-area CSS, single dark theme token setup, centered HUD, star token counter, stamina bar, shop overlay and ordered classic script tags. -->
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Window Hopper</title>
-<meta name="claude:search" content="Top-down 2D arcade shooter prototype with roguelite level-ups. Choose a Shifter (Vanilla, Speedrunner, Necromancer, Commander, Gunner, Knight) before play. The selection screen is a gray window: choose a Shifter, select with click or 1-6, and it shrinks away over 0.5s. On death, the game freezes for 1s, all game elements individually spiral into the center in x/y while shrinking over 2s, then the selection screen expands back in over 0.7s; R also returns to selection immediately. Move a blue circle with WASD, dash with space between gray windows, and aim with the mouse. Dashes spend a stamina pool shown as a solid-blue segmented bar directly above the XP bar with thick segment dividers; the player outline is white while a full dash charge is available and dark otherwise (never gray), and Speedrunner holds two dash charges. Dashers charge only when within half of their 30%-longer dash travel, curve while steering back after a dash, decelerate rapidly to a slow recovery speed, bounce off arena walls to chase at recovery speed for the rest of recovery, then accelerate back to chase speed. Hit spill particles are 60% larger and shrink/fade to nothing. Red crawler, dasher, shooter, strafer, beamer entities and a periodic Gunner miniboss spawn from the screen edges or drop in through red windows. Each entity type can belong to either color faction (red or blue). Red entities target the nearest blue entity (player or blue unit); blue entities target the nearest red entity. Chance-based teal helpful windows roll default Heal (+2 HP, plus one fully solid white-centered, colored-outline plus particle in the healed entity's color) and Bonus XP; each Shifter's special window ability is instead created as a new teal window on its cooldown (Speedrunner Extra Dash every 5s and fully refills stamina, Gunner Haste every 6s for +35% attack speed for 3s, Commander Reinforcements every 7.5s for 2-3 blue crawlers at 75% base stats); consumed helpers revert to gray. Shifters have unique attacks and upgrades (Knight: 50% slower, 1.4-Unit AoE, 30% larger hitbox; Speedrunner: Extra Dash cooldown -15% per stack). Expanded impact is a universal player attack-size upgrade; dash reach scales with player hitbox radius for every Shifter. Damaged entities lose saturation (15% at 0 HP) and leak solid colored particles when hit. Expiring bullets emit larger, 25%-further-apart non-glowing white/blue particles. Enemy kills drop fixed per-type XP reduced 10% and scaled 1x-2x over two minutes; each level up offers six upgrades. The HUD shows the selected Shifter and the eligible enemy count against the cap (+50%), with a large HP readout at the top right.">
+<meta name="claude:search" content="Top-down 2D arcade shooter prototype with a token shop. Choose a Shifter (Vanilla, Speedrunner, Necromancer, Commander, Gunner, Knight) before play. The selection screen is a gray window: choose a Shifter, select with click or 1-6, and it shrinks away over 0.5s. On death, the game freezes for 1s, all game elements individually spiral into the center in x/y while shrinking over 2s, then the selection screen expands back in over 0.7s; R also returns to selection immediately. Move a blue circle with WASD, dash with space between gray windows, and aim with the mouse. Dashes spend a stamina pool shown as a solid-blue segmented bottom-center bar with thick segment dividers; the player outline is white while a full dash charge is available and dark otherwise (never gray), and Speedrunner holds two dash charges. Dashers charge only when within half of their 30%-longer dash travel, curve while steering back after a dash, decelerate rapidly to a slow recovery speed, bounce off arena walls to chase at recovery speed for the rest of recovery, then accelerate back to chase speed. Hit spill particles are 60% larger and shrink/fade to nothing. Red crawler, dasher, shooter, strafer, beamer entities and a periodic Gunner miniboss spawn from the screen edges or drop in through red windows. Each entity type can belong to either color faction (red or blue). Red entities target the nearest blue entity (player or blue unit); blue entities target the nearest red entity. Chance-based teal helpful windows roll default Heal (+2 HP, plus one fully solid white-centered, colored-outline plus particle in the healed entity's color) and Bonus Tokens; each Shifter's special window ability is instead created as a new teal window on its cooldown (Speedrunner Extra Dash every 5s and fully refills stamina, Gunner Haste every 6s for +35% attack speed for 3s, Commander Reinforcements every 7.5s for 2-3 blue crawlers at 75% base stats); consumed helpers revert to gray. Shifters have unique attacks and upgrades (Knight: 50% slower, 1.4-Unit AoE, 30% larger hitbox; Speedrunner: Extra Dash cooldown -15% per stack). Expanded impact is a universal player attack-size upgrade; dash reach scales with player hitbox radius for every Shifter. Damaged entities lose saturation (15% at 0 HP) and leak solid colored particles when hit. Expiring bullets emit larger, 25%-further-apart non-glowing white/blue particles. Enemy kills drop solid purple token pickups (split from fixed per-type values and scaled 1x-2x over two minutes) that float to the player within 10 Units. Press F during play to pause and open a 3-upgrade shop; buying rerolls unlocked slots, slot locks keep offers on refresh, and restocking costs 10 tokens (doubling each time). The HUD shows the selected Shifter, the eligible enemy count against the cap (+50%), a large token counter with a star icon at the top left, and a large HP readout at the top right.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
 <style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <style>
-  /* Layout: full-bleed canvas, HUD top-left, XP bar and segmented stamina bar bottom-center, upgrade picker as a centered overlay. Single dark look by design. */
+  /* Layout: full-bleed canvas, centered top stats strip, large star token
+     counter top-left mirroring the HP panel top-right, segmented stamina bar
+     bottom-center, F-to-open paused shop overlay. Single dark look by design. */
   :root {
     --bg: #000;
     --ink: #e9ebef;
@@ -33,6 +35,8 @@
     --help: #8fe3e6;
     --help-edge: #3f8d96;
     --help-bar: #63c4ca;
+    --token: #b56cff;
+    --token-dim: #6b4b82;
     --display: 'Space Grotesk', system-ui, sans-serif;
     --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
     color-scheme: dark;
@@ -41,21 +45,38 @@
   body { background: var(--bg); color: var(--ink); overflow: hidden; }
   #stage { position: relative; width: 100%; height: 100%; outline: none; cursor: crosshair; }
   canvas { display: block; width: 100%; height: 100%; }
+  .star-ico { display: block; width: 1em; height: 1em; fill: currentColor; flex: 0 0 auto; }
   .hud {
-    position: absolute; top: 0; left: 0; right: 0;
-    display: flex; flex-wrap: wrap; gap: 4px 22px; align-items: baseline;
+    position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+    width: min(700px, calc(100% - 380px));
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 22px; align-items: baseline;
     padding-top: 12px;
-    padding-left: max(16px, env(safe-area-inset-left, 0px));
-    padding-right: max(170px, env(safe-area-inset-right, 0px));
     font: 12px var(--mono); color: var(--dim); pointer-events: none;
-    font-variant-numeric: tabular-nums;
+    font-variant-numeric: tabular-nums; text-align: center;
   }
-  .hp-panel {
-    position: absolute; top: 10px; right: max(16px, env(safe-area-inset-right, 0px));
-    display: flex; align-items: baseline; gap: 10px;
-    font: 700 38px var(--display); letter-spacing: .04em;
+  .hp-panel, .star-panel {
+    position: absolute; top: 10px;
+    display: flex; align-items: center; gap: 10px;
+    font: 700 38px var(--display); letter-spacing: .04em; line-height: 1;
     color: var(--ink); pointer-events: none; font-variant-numeric: tabular-nums;
-    text-shadow: 0 0 18px rgba(106, 160, 255, .35);
+  }
+  .hp-panel { right: max(16px, env(safe-area-inset-right, 0px)); align-items: baseline; text-shadow: 0 0 18px rgba(106, 160, 255, .35); }
+  .star-panel { left: max(16px, env(safe-area-inset-left, 0px)); }
+  .star-panel .star-ico { width: .84em; height: .84em; color: var(--token); }
+  .star-panel .val { color: var(--ink); text-shadow: 0 0 18px rgba(181, 108, 255, .35); }
+  .star-panel.can-buy .val { color: var(--token); text-shadow: 0 0 18px rgba(181, 108, 255, .65); }
+  .upgrade-ring {
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+    width: 34px; height: 34px; box-sizing: border-box;
+    border: 3px solid var(--token); border-radius: 50%;
+    background: transparent; color: var(--token);
+    font: 700 22px/1 var(--display); letter-spacing: 0;
+    text-shadow: 0 0 10px rgba(181, 108, 255, .75);
+    animation: upgradeRingPulse 1.1s ease-in-out infinite;
+  }
+  @keyframes upgradeRingPulse {
+    0%, 100% { transform: scale(.82); }
+    50% { transform: scale(1.14); }
   }
   .hp-panel .lab {
     text-transform: uppercase; letter-spacing: .1em;
@@ -65,7 +86,7 @@
   .hud .lab { text-transform: uppercase; letter-spacing: .08em; font-size: 10px; margin-right: 6px; }
   .hud .val { color: var(--ink); }
   .hint {
-    position: absolute; bottom: 74px; left: 50%; transform: translateX(-50%);
+    position: absolute; bottom: 76px; left: 50%; transform: translateX(-50%);
     max-width: calc(100% - 32px); text-align: center;
     padding: 7px 12px; border: 1px solid #2a2d33; border-radius: 6px;
     background: rgba(0,0,0,.65); font: 12px var(--mono); color: var(--dim);
@@ -74,13 +95,19 @@
   .hint.ready { color: var(--accent); border-color: var(--accent); }
   .hint.over { color: var(--red); border-color: var(--red); }
 
-  .xp {
+  .stamina {
     position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
     width: min(640px, calc(100% - 32px)); padding-bottom: 12px;
-    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
     pointer-events: none;
   }
-  .xp-lab { font: 700 13px var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--gold); }
+  .upgrade-notice {
+    padding: 6px 14px; border: 2px solid var(--token); border-radius: 999px;
+    background: rgba(0, 0, 0, .82); color: var(--token);
+    font: 700 13px var(--mono); letter-spacing: .04em; line-height: 1.2;
+    text-align: center; text-shadow: 0 0 10px rgba(181, 108, 255, .75);
+    box-shadow: 0 0 16px rgba(181, 108, 255, .3);
+  }
   .stamina-track {
     position: relative; width: 100%; height: 8px; border-radius: 3px;
     background: #071226; border: 1px solid #21457d; overflow: hidden;
@@ -92,37 +119,96 @@
   }
   .stamina-segs { position: absolute; inset: 0; pointer-events: none; }
   .stamina-segs i { position: absolute; top: 0; bottom: 0; width: 10px; margin-left: -5px; background: rgba(0, 0, 0, .75); }
-  .xp-track { width: 100%; height: 9px; border-radius: 3px; background: #1a1405; border: 1px solid #4d3b0e; overflow: hidden; }
-  .xp-fill {
-    height: 100%; width: 0;
-    background: linear-gradient(90deg, #d99a12, #ffd45a);
-    box-shadow: 0 0 10px rgba(255, 200, 70, .6);
-    transition: width .15s ease-out;
+
+  .shop {
+    position: absolute; inset: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+    background: rgba(0, 0, 0, .86); cursor: default; overflow-y: auto;
+    color: #fff; font-family: var(--display);
+  }
+  .shop-inner { width: min(980px, 100%); display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 8px 0 18px; }
+  .shop-head { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .shop-balance {
+    display: flex; align-items: center; gap: 12px;
+    font: 700 52px/1 var(--display); color: var(--token); font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 22px rgba(181, 108, 255, .55);
+  }
+  .shop-balance .star-ico { width: .8em; height: .8em; }
+  .shop-title { font: 700 13px var(--mono); letter-spacing: .24em; text-transform: uppercase; color: var(--dim); }
+  .shop-close { position: absolute; right: 0; top: 4px; font: 12px var(--mono); color: var(--dim); }
+  .shop-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 240px)); justify-content: center; gap: 26px 24px; width: 100%; }
+  .shop-slot { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
+  .shop-lv { font: 700 20px var(--display); letter-spacing: .04em; color: #fff; }
+  .shop-card {
+    width: 100%; min-height: 230px; display: flex; flex-direction: column; align-items: center; gap: 8px;
+    padding: 20px 16px 18px; background: #050505; border: 3px solid #fff; border-radius: 14px;
+    color: #fff; font: inherit; text-align: center; cursor: pointer;
+    transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
+  }
+  .shop-card:hover:not(:disabled), .shop-card:focus-visible {
+    transform: translateY(-3px); border-color: var(--token);
+    box-shadow: 0 0 24px rgba(181, 108, 255, .35); outline: none;
+  }
+  .shop-card:disabled { opacity: .4; cursor: not-allowed; }
+  .shop-icon { width: 76px; height: 76px; display: flex; align-items: center; justify-content: center; color: #fff; }
+  .shop-icon svg { width: 100%; height: 100%; }
+  .shop-nm { font: 700 20px/1.15 var(--display); }
+  .shop-ds { margin-top: auto; font: 12px/1.35 var(--mono); color: var(--dim); }
+  .shop-price { display: flex; align-items: center; gap: 6px; font: 700 24px/1 var(--display); color: var(--token); font-variant-numeric: tabular-nums; }
+  .shop-price .star-ico { width: 18px; height: 18px; }
+  .shop-price.short { color: var(--token-dim); }
+  .shop-lock {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+    border: 1px solid #30303a; border-radius: 999px; background: transparent;
+    color: var(--dim); font: 11px var(--mono); cursor: pointer;
+  }
+  .shop-lock svg { width: 15px; height: 15px; }
+  .shop-lock:hover, .shop-lock:focus-visible { color: #fff; border-color: #fff; outline: none; }
+  .shop-lock.locked { color: var(--token); border-color: var(--token); background: rgba(181, 108, 255, .12); }
+  .shop-restock {
+    display: inline-flex; align-items: center; justify-content: center; gap: 14px;
+    min-width: 200px; padding: 10px 24px; margin-top: 4px;
+    border: 3px solid #fff; border-radius: 14px; background: #050505; color: #fff;
+    font: 700 20px/1 var(--display); cursor: pointer;
+  }
+  .shop-restock .shop-cost { display: inline-flex; align-items: center; gap: 5px; color: var(--token); font-variant-numeric: tabular-nums; }
+  .shop-restock .star-ico { width: 16px; height: 16px; }
+  .shop-restock:hover:not(:disabled), .shop-restock:focus-visible {
+    border-color: var(--token); box-shadow: 0 0 20px rgba(181, 108, 255, .35); outline: none;
+  }
+  .shop-restock:disabled { opacity: .4; cursor: not-allowed; }
+  .shop-hint { margin: 0; font: 12px var(--mono); color: var(--dim); text-align: center; }
+  @media (max-height: 740px) and (min-width: 701px) {
+    .shop-inner { gap: 10px; }
+    .shop-balance { font-size: 42px; }
+    .shop-lv { font-size: 16px; }
+    .shop-card { min-height: 180px; padding: 12px 12px 14px; }
+    .shop-icon { width: 54px; height: 54px; }
+    .shop-nm { font-size: 17px; }
+  }
+  @media (max-width: 900px) {
+    .hud { top: 58px; width: calc(100% - 32px); padding-top: 0; }
+  }
+  @media (max-width: 700px) {
+    .shop-cards { grid-template-columns: minmax(0, 280px); gap: 18px; }
+    .shop-card { min-height: 168px; padding: 14px 14px 16px; }
+    .shop-icon { width: 54px; height: 54px; }
+    .shop-balance { font-size: 42px; }
+    .shop-close { position: static; }
+    .shop-inner { gap: 12px; padding-top: 2px; }
   }
 
-  .levelup {
-    position: absolute; inset: 0;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
-    padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
-    background: rgba(0, 0, 0, .74); cursor: default;
-  }
-  .lv-title { font: 700 28px var(--display); color: var(--gold); letter-spacing: .06em; text-transform: uppercase; }
-  .lv-cards { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; max-width: 660px; }
   .card {
     width: 200px; min-width: 0; text-align: left; padding: 14px;
     background: #0c0a04; border: 1px solid #5b4712; border-radius: 8px;
     color: var(--ink); font: inherit; cursor: pointer;
-  }
-  @media (max-width: 520px) {
-    .lv-cards { gap: 10px; }
-    .card { width: 148px; padding: 10px; }
   }
   .card:hover, .card:focus-visible { border-color: var(--gold); box-shadow: 0 0 18px rgba(245, 184, 46, .25); outline: none; }
   .card .k { font: 11px var(--mono); color: var(--gold); }
   .card .nm { font: 700 17px var(--display); margin: 6px 0 4px; }
   .card .ds { font: 12px var(--mono); color: var(--dim); }
   .card .ow { font: 11px var(--mono); color: var(--gold); margin-top: 8px; }
-  .lv-sub { font: 12px var(--mono); color: var(--dim); }
 
   .select {
     position: absolute; inset: 0;
@@ -240,17 +326,24 @@
     <span><span class="lab">Enemies</span><span class="val" id="hCap">0 / 8</span></span>
     <span><span class="lab">Stranded</span><span class="val" id="hStr">0.0s</span></span>
   </div>
+  <div class="star-panel" id="starPanel" role="status" aria-label="Tokens"><svg class="star-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.4l2.95 6 6.62.95-4.8 4.67 1.14 6.6L12 17.5l-5.91 3.12 1.14-6.6L2.43 9.35 9.05 8.4z"/></svg><span class="val" id="hStars">0</span><span class="upgrade-ring" id="upgradeBadge" hidden aria-hidden="true">!</span></div>
   <div class="hp-panel"><span class="lab">HP</span><span class="val" id="hHp">3 / 3</span></div>
   <div class="hint ready" id="hint">Click or press any key to start</div>
-  <div class="xp">
-    <div class="xp-lab" id="xpLab">Lvl 1</div>
+  <div class="stamina">
+    <div class="upgrade-notice" id="upgradeNotice" role="status" aria-live="polite" hidden>upgrade available! press 'F'</div>
     <div class="stamina-track" id="staminaBar" aria-label="Stamina"><div class="stamina-fill" id="staminaFill"></div><div class="stamina-segs" id="staminaSegs"></div></div>
-    <div class="xp-track"><div class="xp-fill" id="xpFill"></div></div>
   </div>
-  <div class="levelup" id="lv" hidden>
-    <div class="lv-title">Level up</div>
-    <div class="lv-cards" id="lvCards"></div>
-    <div class="lv-sub">Click a card or press 1 - 6</div>
+  <div class="shop" id="shop" hidden>
+    <div class="shop-inner" role="dialog" aria-modal="true" aria-label="Upgrade shop">
+      <div class="shop-head">
+        <div class="shop-balance" aria-label="Tokens"><svg class="star-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.4l2.95 6 6.62.95-4.8 4.67 1.14 6.6L12 17.5l-5.91 3.12 1.14-6.6L2.43 9.35 9.05 8.4z"/></svg><span id="shopBalance">0</span></div>
+        <div class="shop-title">Shop</div>
+        <span class="shop-close">F / Esc to close</span>
+      </div>
+      <div class="shop-cards" id="shopCards"></div>
+      <button type="button" class="shop-restock" id="shopRestock">restock</button>
+      <p class="shop-hint">Click an upgrade to buy - locked slots stay when the shop refreshes</p>
+    </div>
   </div>
   <div class="select" id="select">
     <div class="select-win">
@@ -303,7 +396,8 @@
 <script src="src/entities/beamer.js"></script>
 <script src="src/systems/difficulty.js"></script>
 <script src="src/systems/spawner.js"></script>
-<script src="src/systems/xp.js"></script>
+<script src="src/systems/tokens.js"></script>
+<script src="src/systems/shop.js"></script>
 <script src="src/systems/fx.js"></script>
 <script src="src/systems/hud.js"></script>
 <script src="src/systems/devtools.js"></script>

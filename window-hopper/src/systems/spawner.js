@@ -12,14 +12,15 @@
   const G = WH.G;
   const { rand, lerp } = WH.util;
 
-  // Level-based picker. L1 crawlers only; L2 adds 35% dashers; L3 adds 25%
-  // shooters; L4 adds 15% beamers (capped at beamerMax alive or pending) and
-  // 15% strafers, with the remaining L4 odds going to shooter/dasher/crawler.
+  // Elapsed-time picker (replaces the old level gates): crawlers only before
+  // CFG.spawnDasherAt, then dashers join; at CFG.spawnShooterAt shooters join;
+  // at CFG.spawnFullAt beamers (capped at beamerMax alive or pending) and
+  // strafers join, with the remaining odds going to shooter/dasher/crawler.
   function pickType() {
-    const lvl = G.lvl;
-    if (lvl <= 1) return 'crawler';
+    const t = G.t;
+    if (t < CFG.spawnDasherAt) return 'crawler';
     let r = Math.random();
-    if (lvl >= 4) {
+    if (t >= CFG.spawnFullAt) {
       const beamers = G.entities.filter(e => e.type === 'beamer').length +
         G.pending.filter(p => p.type === 'beamer').length;
       if (beamers < CFG.beamerMax) {
@@ -33,7 +34,7 @@
       if (r < CFG.spawnDasherChance) return 'dasher';
       return 'crawler';
     }
-    if (lvl >= 3) {
+    if (t >= CFG.spawnShooterAt) {
       if (r < CFG.spawnShooterChance) return 'shooter';
       if (r < CFG.spawnShooterChance + CFG.spawnDasherChance) return 'dasher';
       return 'crawler';

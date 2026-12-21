@@ -16,36 +16,36 @@
     vanilla: {
       id: 'vanilla', name: 'Vanilla', tagline: 'The basic Shifter',
       desc: 'A reliable all-rounder with no unusual tricks.',
-      hpMod: S.vanillaHpBonus, xpMult: S.vanillaXpMult,
-      helpers: ['heal', 'bonusXp'],
-      traits: ['+1 starting health', 'Gains XP 10% faster']
+      hpMod: S.vanillaHpBonus, tokenMult: S.vanillaTokenMult,
+      helpers: ['heal', 'bonusTokens'],
+      traits: ['+1 starting health', 'Gains 10% more tokens']
     },
     speedrunner: {
       id: 'speedrunner', name: 'Speedrunner', tagline: 'Momentum is everything',
       desc: 'Move faster and keep dashing with the Extra Dash window ability.',
       hpMod: S.speedrunnerHpMod, speedMult: S.speedrunnerSpeedMult, dashCount: 2,
-      helpers: ['heal', 'bonusXp'], ability: 'extraDash',
+      helpers: ['heal', 'bonusTokens'], ability: 'extraDash',
       traits: ['25% faster movement', '-1 starting health', 'Starts with 2 dash charges', 'Window ability: Extra Dash every ' + CD.extraDash + 's (fully refills stamina)', 'Unique upgrade: Extra Dash cooldown -15% per stack']
     },
     necromancer: {
       id: 'necromancer', name: 'Necromancer', tagline: 'Death is a promotion',
       desc: 'Shots slightly home in; defeated enemies rise as decaying blue allies.',
       fireRateMult: S.necroFireRateMult,
-      helpers: ['heal', 'bonusXp'], homing: true,
+      helpers: ['heal', 'bonusTokens'], homing: true,
       traits: ['Fires slower; bullets have a tight 5° spread, slight homing, and 0.75s lifetime', 'Kills convert defeated enemies into decaying blue allies', 'Unique upgrades: ally health, ally haste (speed + damage), ally lifetime (+0.3s)']
     },
     commander: {
       id: 'commander', name: 'Commander', tagline: 'Lead from the front',
       desc: 'Slower shots and a squad of blue reinforcements.',
       fireIntervalMult: S.commanderFireSlowMult,
-      helpers: ['heal', 'bonusXp'], ability: 'reinforce',
+      helpers: ['heal', 'bonusTokens'], ability: 'reinforce',
       traits: ['Attacks 50% slower', 'Window ability: Reinforcements every ' + CD.reinforce + 's (2-3 crawlers, 75% base stats)', 'Proximity aura heals nearby reinforcements; Heal windows also heal reinforcements inside', 'Unique upgrades: reinforcement count, reinforcement types']
     },
     gunner: {
       id: 'gunner', name: 'Gunner', tagline: 'Big shots, bigger explosions',
       desc: 'Every 5th shot is a heavy area blast. Haste boosts attack speed.',
       fireRateMult: S.gunnerFireRateMult,
-      helpers: ['heal', 'bonusXp'], ability: 'haste',
+      helpers: ['heal', 'bonusTokens'], ability: 'haste',
       traits: ['Every 5th shot is a high-power AoE blast (2 Unit radius)', 'Fires 10% slower', 'Window ability: Haste every ' + CD.haste + 's (+35% attack speed for 3s)']
     },
     knight: {
@@ -54,7 +54,7 @@
       hpMod: S.knightHpBonus, attack: 'pulse', sizeMult: S.knightSizeMult,
       fireRateMult: S.knightFireRateMult,
       startingUpgrades: { dashAtk: 1 },
-      helpers: ['heal', 'bonusXp'],
+      helpers: ['heal', 'bonusTokens'],
       traits: ['+2 starting health', 'Replaces shooting with a 1.4 Unit aim-forward AoE explosion', 'Fires 50% slower', '30% larger hitbox', 'Explosions knock back enemies and destroy red bullets', 'Starts with the Dash strike upgrade']
     }
   };

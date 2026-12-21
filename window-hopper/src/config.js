@@ -24,11 +24,11 @@
     // helpful windows (teal; never red; count toward the normal cap)
     helpfulChance: 0.22,                                     // chance a normal window is helpful
     helpHeal: 2,                                               // heal buff amount (also heals Commander reinforcements in the rect)
-    helpXp: 2,                                                 // Bonus XP window grant
+    helpTokens: 6,                                             // Bonus Tokens window grant (scaled by Shifter token multiplier)
     healPlusMin: 0.26, healPlusMax: 0.65, healPlusCount: 1,    // one fully solid heal plus per heal; 30% larger size range (Units)
-    helperWeights: { heal: 1, bonusXp: 1 },
+    helperWeights: { heal: 1, bonusTokens: 1 },
     // character window abilities: spawned as new helpful windows on a cooldown
-    // instead of being rolled randomly (default Heal/Bonus XP windows stay random)
+    // instead of being rolled randomly (default Heal/Bonus Tokens windows stay random)
     abilityCooldowns: { extraDash: 5, haste: 6, reinforce: 7.5 }, // all ability cooldowns halved
     abilityWindowLife: 10,                                    // seconds an ability window stays on the map
     shieldRadiusMult: 4,                                       // shield ring radius vs player radius; also shield-break knockback distance (legacy)
@@ -40,7 +40,7 @@
     blueInvuln: 0.6,                                           // blue entities are immune for 0.6s after taking a hit
     // Shifters. Distances are in Units: 1 Unit = crawler diameter = 2 * S * entityScale.
     shifters: {
-      vanillaHpBonus: 1, vanillaXpMult: 1.1,
+      vanillaHpBonus: 1, vanillaTokenMult: 1.1,
       speedrunnerSpeedMult: 1.25, speedrunnerHpMod: -1,
       speedrunnerAbilityCdStep: 0.15,                          // -15% Extra Dash window cooldown per Momentum windows stack
       necroFireRateMult: 0.75,                                 // Necromancer additional -25% attack speed
@@ -80,11 +80,19 @@
     fireEvery: 0.28 / 0.75, shotSpeed: 30,                     // all base attack speed reduced 25% (interval /0.75)
     spreadDeg: 20, spreadArcFrac: 0.2,                        // default 20 degree bullet spread; arc = 20% of a semicircle
     regenEvery: 8, regenStep: 0.8, regenMin: 2.5,             // regen heal interval; each extra stack shortens it
-    // xp: fixed per-type XP drops reduced 10% overall, then scaled 1x -> 2x over xpScaleSeconds (2 minutes)
-    xpDrop: { crawler: 1, dasher: 2, shooter: 2, strafer: 3, beamer: 4, gunner: 15 },
-    xpDropMult: 0.9,                                          // all red-entity XP drops reduced by 10%
-    xpScaleSeconds: 120, xpFirstLevel: 3, xpPerLevel: 2,
-    upgradeChoices: 6,                                        // cards offered per level-up
+    // tokens: red enemies drop token pickups (roughly bullet-sized) that float to
+    // the player within tokenMagnetUnits Units, then are spent in the shop.
+    tokenDrop: { crawler: 2, dasher: 4, shooter: 4, strafer: 6, beamer: 8, gunner: 30 },
+    tokenMaxPickups: 6,                                        // larger drops split the total across at most this many pickups
+    tokenRadius: 0.24,                                         // same size as a player bullet (S)
+    tokenMagnetUnits: 10,                                      // start floating to the player inside this range (Units)
+    tokenFlySpeed: 26, tokenFlyAccel: 120,                     // magnet flight speed/acceleration (S, S/s, S/s^2)
+    tokenScaleSeconds: 120, tokenMaxScale: 2,                  // token drop time ramp 1x -> 2x over two minutes
+    // shop (opened with F during play; pauses the game)
+    shopChoices: 3,                                            // upgrades displayed at once
+    restockBase: 10, restockMult: 2,                           // restock cost: 10 tokens, doubling after every restock
+    upgradePriceStep: 1.5,                                     // each owned stack raises an upgrade's price by 50%
+    upgradePriceRound: 5,                                      // round prices up to a clean multiple
     // entities (shared by both factions)
     entityScale: 0.56,                                         // entity radius vs arrow length
     spawnCooldown: 1, spawnSlow: 0.4,
@@ -108,7 +116,7 @@
     straferCloseBurst: 4, straferCloseEvery: 1.5,               // inside strafe range: 4 bullets every 1.5s
     closeStrafeRate: 1, closeStrafeSpeed: 1.5,                // up close: faster and more frequent strafing
     // dasher
-    dasherHp: 4, dasherSpeed: 4.5, chargeTime: 0.75, dasherDashSpeed: 33.8, dasherDashTime: 0.25, // +30% total dash travel; charge when target is within half of it
+    dasherHp: 4, dasherSpeed: 4.5, chargeTime: 0.75, dasherDashSpeed: 33.8, dasherDashTime: 0.45, // +30% total dash travel; charge when target is within half of it
     dasherTurnMin: 1.1, dasherTurnMax: 1.6,                   // post-dash steering/turn-back duration (seconds)
     dasherRecoverSpeedMult: 0.6,                              // post-dash recover end speed vs. normal chase speed
     dasherDecelRateMult: 1.6,                                 // post-dash deceleration rate (+60%)
@@ -128,7 +136,8 @@
     gunnerShotSpeedMult: 3,                                   // 3x standard bullet speed
     gunnerShotLong: 0.27 * 1.3, gunnerShotShort: 0.15 * 1.3,  // 30% larger oval shots
     gunnerMuzzle: 2.6,
-    // level-based red spawn chances
+    // elapsed-time red spawn gates (seconds) replacing the old level gates
+    spawnDasherAt: 15, spawnShooterAt: 30, spawnFullAt: 45,
     spawnDasherChance: 0.35, spawnShooterChance: 0.25, spawnBeamerChance: 0.15, spawnStraferChance: 0.15
   };
 

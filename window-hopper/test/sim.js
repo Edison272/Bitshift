@@ -2,7 +2,7 @@
 /* sim.js — headless smoke test: stubs document/window/rAF/canvas 2D context,
  * loads the built single-file game once, and drives 60 x 400 frames (24,000
  * total) with random pointer moves, WASD/Space presses, periodic R returns to
- * selection and random 1-6 level-up picks.
+ * selection, and F-to-open paused shop visits with purchases/restocks.
  * Usage: node test/sim.js [path/to/window-hopper.html]
  */
 'use strict';
@@ -46,7 +46,7 @@ const COLORS = {
   '--tele': '#9aa0a9', '--flash': '#ffffff', '--arrow': '#2f7bff', '--arrow-slow': '#5a6c93',
   '--red': '#ff3b44', '--red-edge': '#8f1820', '--win-load': '#43474f',
   '--help': '#8fe3e6', '--help-edge': '#3f8d96', '--help-bar': '#63c4ca',
-  '--accent': '#6aa0ff', '--dark-blue': '#0b2458', '--heal': '#6dffa8'
+  '--accent': '#6aa0ff', '--dark-blue': '#0b2458', '--heal': '#6dffa8', '--token': '#b56cff'
 };
 
 function makeCtx() {
@@ -84,11 +84,11 @@ function createSim() {
 
   const els = {
     c: canvas, stage,
-    hTime: makeEl(), hHp: makeEl(), hKills: makeEl(), hWin: makeEl(), hCap: makeEl(), hStr: makeEl(), hShifter: makeEl(),
-    hint: makeEl(), xpLab: makeEl(), xpFill: makeEl(), lv: makeEl(), lvCards: makeEl(),
+    hTime: makeEl(), hHp: makeEl(), hKills: makeEl(), hWin: makeEl(), hCap: makeEl(), hStr: makeEl(), hShifter: makeEl(), hStars: makeEl(),
+    hint: makeEl(), shop: makeEl(), shopCards: makeEl(), shopBalance: makeEl(), shopRestock: makeEl(),
     select: makeEl(), selectCards: makeEl()
   };
-  els.lv.hidden = true;
+  els.shop.hidden = true;
 
   const doc = {
     documentElement: {},
@@ -143,9 +143,10 @@ function createSim() {
 }
 
 const stats = {
-  frames: 0, modes: {}, restarts: 0, rToSelect: 0, picks: 0,
-  levelUps: 0, maxLvl: 1, totalKills: 0, maxKills: 0, maxEntities: 0,
-  upgradesOwned: 0, maxOptions: 0, beamerSpawned: 0, beamerAimFrames: 0, beamerFireFrames: 0, beamerRecoverFrames: 0,
+  frames: 0, modes: {}, restarts: 0, rToSelect: 0,
+  shopOpens: 0, shopFrames: 0, shopPausedFrames: 0, purchases: 0, restocks: 0, pickupFrames: 0, maxTokens: 0,
+  totalKills: 0, maxKills: 0, maxEntities: 0, upgradesOwned: 0,
+  beamerSpawned: 0, beamerAimFrames: 0, beamerFireFrames: 0, beamerRecoverFrames: 0,
   straferSpawned: 0, shooterSpawned: 0, crawlerSpawned: 0,
   gunnerSpawned: 0, gunnerAimFrames: 0, gunnerFireFrames: 0, gunnerOvalFrames: 0,
   helpfulSpawned: 0, helpfulUsed: 0, helpfulTypes: {},
@@ -165,8 +166,8 @@ try {
   const seenBeamer = new WeakSet(), seenStrafer = new WeakSet(), seenShooter = new WeakSet(), seenCrawler = new WeakSet(), seenGunner = new WeakSet();
   const seenHelp = new WeakSet(), seenHelpUsed = new WeakSet();
   let nextRestart = 700 + Math.floor(rng() * 500);
-  let pendingPickWait = false, pickDelay = 0, pickCode = null;
-  let lastLvl = G.lvl, lastKills = G.kills;
+  let shopHold = 0;
+  let lastKills = G.kills;
   let resized = 0, blurred = 0;
 
   for (let block = 0; block < 60; block++) {
@@ -186,7 +187,7 @@ try {
       }
 
       // Random pointer moves, often near a non-beamer red entity so shots kill and
-      // level-ups occur; beamers are mostly left alone so beams get exercised
+      // level-up state at all; popups are driven by shop interactions only.
       // in the beamer variant.
       const r = sim.stage._rect;
       const targets = G.entities.filter(e => e.type !== 'beamer');
@@ -224,43 +225,48 @@ try {
       }
       if (rng() < 0.025) { sim.keyDown('Space'); releases.push({ frame: 0, code: 'Space' }); }
 
-      // Random 1-6 pick while the level-up overlay is open.
-      if (G.mode === 'levelup') {
-        if (G.options.length > stats.maxOptions) stats.maxOptions = G.options.length;
-        if (!pendingPickWait) {
-          pendingPickWait = true; pickDelay = 1 + Math.floor(rng() * 3);
-          pickCode = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'][Math.floor(rng() * 6)];
+      // Open the shop occasionally and interact with it while paused.
+      if (G.mode === 'play' && rng() < 0.004) {
+        sim.keyDown('KeyF'); sim.keyUp('KeyF');
+        if (G.mode === 'shop') { stats.shopOpens++; shopHold = 2 + Math.floor(rng() * 3); }
+      }
+      if (G.mode === 'shop') {
+        if (shopHold > 0) {
+          shopHold--;
+          if (shopHold === 0) {
+            const WH = sim.win.WH;
+            for (let k = 0; k < 3; k++) {
+              const i = Math.floor(rng() * G.shop.slots.length);
+              if (rng() < 0.2) WH.shop.toggleLock(i);
+              else if (WH.shop.buy(i)) { stats.purchases++; break; }
+            }
+            if (G.mode === 'shop' && rng() < 0.5 && WH.shop.restock()) stats.restocks++;
+          }
+        } else {
+          sim.keyDown('KeyF'); sim.keyUp('KeyF');
         }
-        pickDelay--;
-        if (pickDelay <= 0) {
-          sim.keyDown(pickCode); sim.keyUp(pickCode);
-          stats.picks++;
-          pendingPickWait = false;
-        }
-      } else {
-        pendingPickWait = false;
       }
 
-      // Periodic R immediately returns to the selection screen.
-      if (frameIndex >= nextRestart) {
+      // Periodic R immediately returns to the selection screen (not while shopping).
+      if (frameIndex >= nextRestart && G.mode !== 'shop') {
         sim.keyDown('KeyR'); sim.keyUp('KeyR');
         stats.restarts++;
         if (G.mode === 'select' && !sim.els.select.hidden) stats.rToSelect++;
         nextRestart = frameIndex + 900 + Math.floor(rng() * 1200);
         for (const k of Array.from(held)) { sim.keyUp(k); held.delete(k); }
         releases.length = 0;
-        pendingPickWait = false;
       }
 
+      const tBefore = G.t;
       sim.advance(1000 / 60);
       sim.frame();
       stats.frames++;
       stats.modes[G.mode] = (stats.modes[G.mode] || 0) + 1;
-      if (G.lvl > lastLvl) { stats.levelUps += G.lvl - lastLvl; lastLvl = G.lvl; }
-      if (G.lvl < lastLvl) lastLvl = G.lvl; // reset on R
+      if (G.mode === 'shop') { stats.shopFrames++; if (G.t === tBefore) stats.shopPausedFrames++; }
+      if (G.pickups.length) stats.pickupFrames++;
+      if (G.tokens > stats.maxTokens) stats.maxTokens = G.tokens;
       if (G.kills > lastKills) stats.totalKills += G.kills - lastKills;
       lastKills = G.kills;
-      if (G.lvl > stats.maxLvl) stats.maxLvl = G.lvl;
       if (G.kills > stats.maxKills) stats.maxKills = G.kills;
       if (G.entities.length > stats.maxEntities) stats.maxEntities = G.entities.length;
       const owned = Object.values(G.U.n).reduce((a, b) => a + b, 0);
@@ -308,9 +314,11 @@ try {
 console.log('sim.js: OK on ' + target);
 console.log('  frames driven: ' + stats.frames + ' (60 x 400)');
 console.log('  modes visited: ' + Object.keys(stats.modes).sort().join(', '));
-console.log('  R returns to select: ' + stats.rToSelect + '/' + stats.restarts + ', level ups: ' + stats.levelUps +
-  ', max level: ' + stats.maxLvl + ', 1-6 picks: ' + stats.picks +
-  ', max level-up options: ' + stats.maxOptions + ', max owned upgrades: ' + stats.upgradesOwned);
+console.log('  R returns to select: ' + stats.rToSelect + '/' + stats.restarts + ', shop opens: ' + stats.shopOpens +
+  ', purchases: ' + stats.purchases + ', restocks: ' + stats.restocks +
+  ', max owned upgrades: ' + stats.upgradesOwned);
+console.log('  shop frames: ' + stats.shopFrames + ', paused frames: ' + stats.shopPausedFrames +
+  ', token pickup frames: ' + stats.pickupFrames + ', max carried tokens: ' + stats.maxTokens);
 console.log('  total kills: ' + stats.totalKills + ', max kills in a run: ' + stats.maxKills +
   ', max live entities: ' + stats.maxEntities);
 console.log('  frames with: blueShots=' + stats.blueShotFrames + ', redShots=' + stats.redShotFrames +
@@ -331,19 +339,24 @@ if (stats.restarts === 0 || stats.rToSelect !== stats.restarts) {
     stats.rToSelect + '/' + stats.restarts + ')');
   process.exit(1);
 }
-if (stats.levelUps === 0 || stats.picks === 0) {
-  console.error('sim.js: expected level-ups and random 1-6 picks to be exercised');
+if (stats.shopOpens === 0 || stats.shopFrames === 0) {
+  console.error('sim.js: expected F to open the shop and pause gameplay');
   process.exit(1);
 }
-if (stats.maxOptions !== 6) {
-  console.error('sim.js: expected 6 upgrade options per level-up, got ' + stats.maxOptions);
+if (stats.shopPausedFrames !== stats.shopFrames) {
+  console.error('sim.js: expected game time to stay frozen in every shop frame (' +
+    stats.shopPausedFrames + '/' + stats.shopFrames + ')');
+  process.exit(1);
+}
+if (stats.pickupFrames === 0 || stats.maxTokens === 0) {
+  console.error('sim.js: expected enemy token pickups to drop and be collected');
   process.exit(1);
 }
 if (stats.helpfulSpawned === 0) {
   console.error('sim.js: expected helpful windows to spawn');
   process.exit(1);
 }
-for (const type of ['heal', 'bonusXp']) {
+for (const type of ['heal', 'bonusTokens']) {
   if (!stats.helpfulTypes[type]) {
     console.error('sim.js: expected Vanilla helpful window type "' + type + '" to spawn, got ' +
       JSON.stringify(stats.helpfulTypes));
@@ -391,9 +404,9 @@ if (stats.helpfulUsed === 0) {
   console.log('  freeze trap instant-freeze check: OK');
 }
 
-// Deterministic helpful-window effect checks: Vanilla only rolls heal/bonusXp,
-// helper consumption reverts to gray, Bonus XP applies the Shifter XP
-// multiplier, Speedrunner Extra Dash fully refills stamina, Gunner Haste lasts 3s,
+// Deterministic helpful-window effect checks: Vanilla only rolls heal/bonusTokens,
+// helper consumption reverts to gray, Bonus Tokens grants tokens scaled by the
+// Shifter token multiplier, Speedrunner Extra Dash fully refills stamina, Gunner Haste lasts 3s,
 // Commander Reinforcements spawns 2-3 crawlers at 75% base stats, and
 // Commander Heal windows heal reinforcements inside the rect.
 {
@@ -410,15 +423,16 @@ if (stats.helpfulUsed === 0) {
     G.wins.push(WH.windows.make(50, 50, 200, 200, 'live', 0, 30, false, help));
     WH.windows.updateHelpful(1 / 60);
   }
-  if (WH.shifters.defs.vanilla.helpers.join(',') !== 'heal,bonusXp') problems.push('vanilla-helper-pool');
+  if (WH.shifters.defs.vanilla.helpers.join(',') !== 'heal,bonusTokens') problems.push('vanilla-helper-pool');
   pick('vanilla');
   if (G.P.maxHp !== CFG.hp + CFG.shifters.vanillaHpBonus) problems.push('vanilla-hp');
   enter('heal');
   if (G.P.hp !== Math.min(G.P.maxHp, 3 + CFG.helpHeal) || G.wins[0].help !== null) problems.push('heal');
   pick('vanilla');
-  G.xp = 0; G.lvl = 1; G.need = 20;
-  enter('bonusXp');
-  if (Math.abs(G.xp - CFG.helpXp * CFG.shifters.vanillaXpMult) > 1e-9 || G.wins[0].help !== null) problems.push('bonus-xp');
+  G.tokens = 0;
+  enter('bonusTokens');
+  const wantTokens = Math.round(CFG.helpTokens * CFG.shifters.vanillaTokenMult);
+  if (G.tokens !== wantTokens || G.wins[0].help !== null) problems.push('bonus-tokens');
 
   pick('speedrunner');
   if (G.P.maxHp !== CFG.hp + CFG.shifters.speedrunnerHpMod) problems.push('speedrunner-hp');
@@ -514,7 +528,7 @@ if (stats.helpfulUsed === 0) {
 
 // Deterministic faction targeting/combat check: red entities target the
 // nearest blue entity (player or blue unit), hit it with shots/contact,
-// and blue entities target/hit red entities. Blue deaths never add kills/XP.
+// and blue entities target/hit red entities. Blue deaths never add kills/tokens.
 {
   const WH = sim.win.WH, G = sim.G;
   const problems = [];
@@ -538,13 +552,14 @@ if (stats.helpfulUsed === 0) {
   if (blueShooter.target !== red) problems.push('blue-targets-red-nearest');
   G.redShots.length = 0;
 
-  const hpBefore = blueShooter.hp, killsBefore = G.kills, xpBefore = G.xp;
+  const hpBefore = blueShooter.hp, killsBefore = G.kills, tokensBefore = G.tokens, pickupsBefore = G.pickups.length;
   WH.projectiles.spawnRedShotAt(blueShooter.x - 8, blueShooter.y, 1, 0, red);
   WH.projectiles.updateRedShots(1 / 60);
   if (blueShooter.hp !== hpBefore - 1 || G.redShots.length !== 0) problems.push('red-shot-damages-blue');
   blueShooter.hp = 1; blueShooter.invT = 0;
   WH.entity.hurtBlue(blueShooter);
-  if (blueShooter.hp > 0 || G.kills !== killsBefore || G.xp !== xpBefore) problems.push('blue-death-no-reward');
+  if (blueShooter.hp > 0 || G.kills !== killsBefore || G.tokens !== tokensBefore ||
+      G.pickups.length !== pickupsBefore) problems.push('blue-death-no-reward');
 
   fresh();
   G.P.x = 900; G.P.y = 500;
@@ -722,7 +737,7 @@ if (stats.helpfulUsed === 0) {
 
   // Speedrunner-only upgrade shortens the Extra Dash window-ability cooldown.
   fresh('speedrunner');
-  const speedUp = WH.xp.UPGRADES.find(u => u.id === 'momentum');
+  const speedUp = WH.shop.UPGRADES.find(u => u.id === 'momentum');
   if (!speedUp || speedUp.only !== 'speedrunner') problems.push('speedrunner-dash-upgrade');
   else {
     const cd0 = WH.windows.abilityCooldown();
@@ -746,11 +761,11 @@ if (stats.helpfulUsed === 0) {
   else if (WH.windows.abilityCooldown() > 0 && Math.abs(G.abilityT - WH.windows.abilityCooldown()) > 1e-9) {
     problems.push('speedrunner-ability-cooldown-reset');
   }
-  if (WH.shifters.defs.vanilla.helpers.join(',') !== 'heal,bonusXp' ||
-      WH.shifters.defs.speedrunner.helpers.join(',') !== 'heal,bonusXp') problems.push('ability-not-random-pool');
+  if (WH.shifters.defs.vanilla.helpers.join(',') !== 'heal,bonusTokens' ||
+      WH.shifters.defs.speedrunner.helpers.join(',') !== 'heal,bonusTokens') problems.push('ability-not-random-pool');
 
   // Merged dash upgrade: one upgrade, no dashKb; attack and knockback both scale.
-  if (WH.xp.UPGRADES.some(u => u.id === 'dashKb') || !WH.xp.UPGRADES.some(u => u.id === 'dashAtk')) problems.push('dash-merged-pool');
+  if (WH.shop.UPGRADES.some(u => u.id === 'dashKb') || !WH.shop.UPGRADES.some(u => u.id === 'dashAtk')) problems.push('dash-merged-pool');
   if ('dashKb' in G.U) problems.push('dashKb-state');
 
   // Vanilla/Speedrunner HP and Speedrunner 25% movement bonus.
@@ -839,7 +854,7 @@ if (stats.helpfulUsed === 0) {
   if (!(kFront.hp < 10) || kBack.hp !== 10 || !(kFront.kvx > 0) || G.redShots.length !== 0) problems.push('knight-pulse');
   // Universal Expanded impact upgrade: available to every Shifter and scales
   // bullets, Knight pulses, Gunner heavy blasts, and dash-strike reach.
-  const atkUp = WH.xp.UPGRADES.find(u => u.id === 'atkSize');
+  const atkUp = WH.shop.UPGRADES.find(u => u.id === 'atkSize');
   if (!atkUp || atkUp.only) problems.push('attack-size-upgrade-pool');
   else {
     fresh('vanilla');
@@ -1030,9 +1045,9 @@ if (stats.helpfulUsed === 0) {
   WH.entity.updateEntity(victim, 1);
   const expectedDrain = victim.hpMax / lifeBase;
   if (Math.abs((hpBeforeDecay - victim.hp) - expectedDrain) > 1e-6) problems.push('necro-decay');
-  const lifeUp = WH.xp.UPGRADES.find(u => u.id === 'necroLife');
-  const hasteUp = WH.xp.UPGRADES.find(u => u.id === 'allyHaste');
-  const hpUp = WH.xp.UPGRADES.find(u => u.id === 'allyHp');
+  const lifeUp = WH.shop.UPGRADES.find(u => u.id === 'necroLife');
+  const hasteUp = WH.shop.UPGRADES.find(u => u.id === 'allyHaste');
+  const hpUp = WH.shop.UPGRADES.find(u => u.id === 'allyHp');
   if (!lifeUp || !hasteUp || !hpUp || lifeUp.only !== 'necromancer') problems.push('necro-upgrades');
   else {
     lifeUp.apply();
@@ -1041,9 +1056,9 @@ if (stats.helpfulUsed === 0) {
     hpUp.apply(); hasteUp.apply();
     if (!(victim.hpMax > hp0) || !(victim.speedMult > sp0) || !(victim.dmgMult > dm0)) problems.push('necro-ally-upgrades');
   }
-  if (!WH.xp.UPGRADES.some(u => u.id === 'allyCount' && u.only === 'commander') ||
-      !WH.xp.UPGRADES.some(u => u.id === 'allyTier' && u.only === 'commander')) problems.push('commander-upgrades');
-  if (!WH.xp.UPGRADES.some(u => u.id === 'atkSize' && !u.only)) problems.push('universal-upgrade-pool');
+  if (!WH.shop.UPGRADES.some(u => u.id === 'allyCount' && u.only === 'commander') ||
+      !WH.shop.UPGRADES.some(u => u.id === 'allyTier' && u.only === 'commander')) problems.push('commander-upgrades');
+  if (!WH.shop.UPGRADES.some(u => u.id === 'atkSize' && !u.only)) problems.push('universal-upgrade-pool');
 
   // Health saturation: full HP keeps full faction colour, 0 HP desaturates
   // body + outline to 15%; glow stays vivid for danger readability.
@@ -1230,16 +1245,24 @@ if (stats.helpfulUsed === 0) {
   WH.game.select('vanilla'); G.mode = 'play';
 }
 
-// Deterministic cap/XP/HUD check: +50% red-entity cap ramp, 10% reduced XP
-// drops, and the HUD's eligible red-entity count / cap readout.
+// Deterministic cap/token/HUD check: +50% red-entity cap ramp, token drop
+// config + time ramp, star counter HUD, and no remnant level/XP UI.
 {
   const WH = sim.win.WH, G = sim.G, CFG = WH.CFG;
   const problems = [];
   WH.game.select('vanilla'); G.mode = 'play';
   if (Math.abs(CFG.capStart - 7.5) > 1e-9 || Math.abs(CFG.capEnd - 30) > 1e-9) problems.push('cap-config');
-  if (Math.abs(CFG.xpDropMult - 0.9) > 1e-9) problems.push('xp-mult-config');
-  if (Math.abs(WH.xp.dropFor('crawler') - 0.9) > 1e-9 ||
-      Math.abs(WH.xp.dropFor('dasher') - 1.8) > 1e-9) problems.push('xp-drop-reduced');
+  if (CFG.tokenDrop.crawler !== 2 || CFG.tokenDrop.dasher !== 4 ||
+      CFG.tokenDrop.gunner !== 30) problems.push('token-drop-config');
+  if (Math.abs(CFG.tokenMagnetUnits - 10) > 1e-9) problems.push('token-magnet-config');
+  if (Math.abs(WH.tokens.dropFor('crawler') - 2) > 1e-9 ||
+      Math.abs(WH.tokens.dropFor('dasher') - 4) > 1e-9) problems.push('token-drop-values');
+  G.t = 0;
+  if (Math.abs(WH.tokens.timeScale() - 1) > 1e-9 ||
+      Math.abs(WH.tokens.gainFor('crawler') - 2) > 1e-9) problems.push('token-time-start');
+  G.t = CFG.tokenScaleSeconds;
+  if (Math.abs(WH.tokens.timeScale() - 2) > 1e-9 ||
+      Math.abs(WH.tokens.gainFor('crawler') - 4) > 1e-9) problems.push('token-time-end');
 
   WH.game.reset();
   G.mode = 'play'; G.wins.length = 0; G.entities.length = 0; G.pending.length = 0;
@@ -1253,51 +1276,240 @@ if (stats.helpfulUsed === 0) {
   red.age = 2; blue.age = 2;
   G.entities.push(red, blue);
   G.pending.push({ type: 'dasher', x: 400, y: 100, t: 0.5, dur: 1.1 });
+  G.tokens = 7;
   WH.hud.update();
   if (WH.dom.hCap.textContent !== '2 / 8') problems.push('hud-cap:"' + WH.dom.hCap.textContent + '"');
   if (WH.dom.hHp.textContent !== '4 / 4') problems.push('hud-hp:"' + WH.dom.hHp.textContent + '"');
+  if (WH.dom.hStars.textContent !== '7') problems.push('hud-tokens:"' + WH.dom.hStars.textContent + '"');
   if (!/<span class="lab">Enemies<\/span>/.test(html) || /Red Entities/.test(html)) problems.push('hud-enemies-label');
+  if (!/id="hStars"/.test(html) || !/class="star-panel"/.test(html)) problems.push('hud-star-panel');
+  if (/id="xpLab"|id="xpFill"|class="levelup"|id="lvCards"/.test(html)) problems.push('legacy-xp-ui-present');
+  if (!/id="shop"/.test(html) || !/id="shopCards"/.test(html) || !/id="shopRestock"/.test(html)) problems.push('shop-ui-present');
 
   if (problems.length) {
-    console.error('sim.js: deterministic cap/XP/HUD check failed: ' + problems.join(', '));
+    console.error('sim.js: deterministic cap/token/HUD check failed: ' + problems.join(', '));
     process.exit(1);
   }
-  console.log('  cap (+50%) / XP (-10%) / HUD cap display check: OK');
+  console.log('  cap (+50%) / token drops / HUD star counter check: OK');
 }
 
-// Deterministic checks of the level-gated picker thresholds (skip on patched variants).
+// Deterministic checks of the elapsed-time picker thresholds.
 if (!isBeamerVariant && !isStraferVariant) {
   const WH = sim.win.WH;
   const G = sim.G;
+  const CFG = WH.CFG;
   const prevRandom = sim.math.random;
-  const saved = { lvl: G.lvl, entities: G.entities, pending: G.pending };
-  function pickAt(lvl, r, entities, pending) {
-    G.lvl = lvl; G.entities = entities || []; G.pending = pending || [];
+  const saved = { t: G.t, entities: G.entities, pending: G.pending };
+  function pickAt(t, r, entities, pending) {
+    G.t = t; G.entities = entities || []; G.pending = pending || [];
     sim.math.random = () => r;
     return WH.spawner.pickType();
   }
   const failures = [];
-  function expect(lvl, r, want, entities, pending) {
-    const got = pickAt(lvl, r, entities, pending);
-    if (got !== want) failures.push('L' + lvl + ' r=' + r + ' -> ' + got + ' (want ' + want + ')');
+  function expect(t, r, want, entities, pending) {
+    const got = pickAt(t, r, entities, pending);
+    if (got !== want) failures.push('t=' + t + ' r=' + r + ' -> ' + got + ' (want ' + want + ')');
   }
-  expect(1, 0.99, 'crawler');
-  expect(2, 0.1, 'dasher'); expect(2, 0.5, 'crawler');
-  expect(3, 0.1, 'shooter'); expect(3, 0.3, 'dasher'); expect(3, 0.9, 'crawler');
-  expect(4, 0.10, 'beamer'); expect(4, 0.22, 'strafer'); expect(4, 0.40, 'shooter');
-  expect(4, 0.70, 'dasher'); expect(4, 0.95, 'crawler');
-  expect(4, 0.10, 'strafer', [{ type: 'beamer' }, { type: 'beamer' }]);
-  expect(4, 0.20, 'shooter', [{ type: 'beamer' }, { type: 'beamer' }]);
-  expect(4, 0.50, 'dasher', [{ type: 'beamer' }, { type: 'beamer' }]);
-  expect(4, 0.95, 'crawler', [{ type: 'beamer' }, { type: 'beamer' }]);
-  expect(4, 0.10, 'strafer', [{ type: 'beamer' }], [{ type: 'beamer' }]);
+  const D = CFG.spawnDasherAt, S = CFG.spawnShooterAt, F = CFG.spawnFullAt;
+  expect(0, 0.99, 'crawler');
+  expect(D, 0.1, 'dasher'); expect(D, 0.5, 'crawler');
+  expect(S, 0.1, 'shooter'); expect(S, 0.3, 'dasher'); expect(S, 0.9, 'crawler');
+  expect(F, 0.10, 'beamer'); expect(F, 0.22, 'strafer'); expect(F, 0.40, 'shooter');
+  expect(F, 0.70, 'dasher'); expect(F, 0.95, 'crawler');
+  expect(F, 0.10, 'strafer', [{ type: 'beamer' }, { type: 'beamer' }]);
+  expect(F, 0.20, 'shooter', [{ type: 'beamer' }, { type: 'beamer' }]);
+  expect(F, 0.50, 'dasher', [{ type: 'beamer' }, { type: 'beamer' }]);
+  expect(F, 0.95, 'crawler', [{ type: 'beamer' }, { type: 'beamer' }]);
+  expect(F, 0.10, 'strafer', [{ type: 'beamer' }], [{ type: 'beamer' }]);
   sim.math.random = prevRandom;
-  G.lvl = saved.lvl; G.entities = saved.entities; G.pending = saved.pending;
+  G.t = saved.t; G.entities = saved.entities; G.pending = saved.pending;
   if (failures.length) {
-    console.error('sim.js: spawner level-gate check failed:\n  ' + failures.join('\n  '));
+    console.error('sim.js: spawner time-gate check failed:\n  ' + failures.join('\n  '));
     process.exit(1);
   }
-  console.log('  spawner level-gate thresholds: OK');
+  console.log('  spawner elapsed-time gate thresholds: OK');
+}
+
+// Deterministic token pickup + shop checks: drops split into at most
+// tokenMaxPickups integer pickups, pickups only magnetize within 10 Units and
+// collect into G.tokens, shop pricing is +50% per owned stack rounded up to 5s,
+// F/Esc state pauses in mode 'shop', buying rerolls only unlocked slots, locked
+// slots keep their upgrade (and update price), and restocks cost 10 then double.
+{
+  const WH = sim.win.WH, G = sim.G, CFG = WH.CFG, dom = WH.dom;
+  const problems = [];
+  const unit = WH.util.unit();
+  WH.game.select('vanilla'); G.mode = 'play';
+  G.t = 0; G.pickups.length = 0; G.tokens = 0;
+  WH.tokens.drop(200, 200, 'gunner');
+  if (G.pickups.length !== CFG.tokenMaxPickups) problems.push('gunner-split:' + G.pickups.length);
+  if (G.pickups.reduce((s, p) => s + p.value, 0) !== Math.round(30 * CFG.shifters.vanillaTokenMult)) problems.push('gunner-total');
+  if (G.pickups.some(p => !Number.isInteger(p.value) || p.value < 1)) problems.push('pickup-integers');
+  G.t = CFG.tokenScaleSeconds; G.pickups.length = 0;
+  WH.tokens.drop(200, 200, 'gunner');
+  if (G.pickups.reduce((s, p) => s + p.value, 0) !== Math.round(60 * CFG.shifters.vanillaTokenMult)) problems.push('gunner-scale-total');
+
+  // Magnet: within 10 Units floats to the player and is collected; outside stays.
+  G.t = 0; G.P.x = G.W / 2; G.P.y = G.H / 2; G.P.hp = G.P.maxHp;
+  const magnetR = CFG.tokenMagnetUnits * unit;
+  G.pickups = [
+    { x: G.P.x + magnetR * 0.9, y: G.P.y, vx: 0, vy: 0, value: 5, magnet: false, speed: 0, dead: false },
+    { x: G.P.x + magnetR * 1.15, y: G.P.y, vx: 0, vy: 0, value: 7, magnet: false, speed: 0, dead: false }
+  ];
+  for (let i = 0; i < 300; i++) WH.tokens.update(1 / 60);
+  if (G.tokens !== 5 || G.pickups.length !== 1 || G.pickups[0].value !== 7 ||
+      G.pickups[0].x !== G.P.x + magnetR * 1.15) problems.push('magnet-range');
+  // Dropping at the player's position collects immediately via the magnet.
+  G.pickups.length = 0; G.tokens = 0;
+  WH.tokens.drop(G.P.x, G.P.y, 'crawler');
+  WH.tokens.update(1 / 60);
+  if (G.tokens !== Math.round(WH.tokens.gainFor('crawler') * CFG.shifters.vanillaTokenMult) || G.pickups.length !== 0) {
+    problems.push('drop-on-player-collect');
+  }
+
+  // Pricing / shop flow.
+  const fire = WH.shop.byId('fire'), dmg = WH.shop.byId('dmg');
+  if (WH.shop.priceFor(fire) !== 20 || WH.shop.priceFor(dmg, 1) !== 30 ||
+      WH.shop.priceFor(dmg, 2) !== 45) problems.push('price-formula');
+  WH.game.select('vanilla'); G.mode = 'play';
+  if (!WH.shop.open() || G.mode !== 'shop' || dom.shop.hidden) problems.push('shop-open');
+  G.shop.slots = [
+    { id: 'fire', locked: false },
+    { id: 'dmg', locked: true },
+    { id: 'cd', locked: false }
+  ];
+  G.tokens = 100;
+  WH.shop.render();
+  if (dom.shopBalance.textContent !== '100' || dom.shopRestock.disabled) problems.push('shop-render');
+  if (!WH.shop.buy(1)) problems.push('shop-buy-locked');
+  G.shop.slots = [
+    { id: 'fire', locked: false },
+    { id: 'dmg', locked: true },
+    { id: 'cd', locked: false }
+  ];
+  if (G.tokens !== 80 || G.U.n.dmg !== 1 || G.shop.slots[1].id !== 'dmg' ||
+      !G.shop.slots[1].locked || G.shop.slots[1].id !== 'dmg') problems.push('locked-buy-keep');
+  if (WH.shop.priceFor(dmg) !== 30) problems.push('owned-price-up');
+  const beforeIds = G.shop.slots.map(s => s.id);
+  if (!WH.shop.buy(0)) problems.push('shop-buy-fire');
+  if (G.tokens !== 60 || G.U.n.fire !== 1) problems.push('buy-deducts');
+  const afterIds = G.shop.slots.map(s => s.id);
+  if (afterIds[1] !== 'dmg' || new Set(afterIds).size !== 3) problems.push('reroll-unlocked-keep-locked:' + afterIds.join(','));
+  // Locked slot keeps its card; toggling unlocks it.
+  WH.shop.toggleLock(1);
+  if (G.shop.slots[1].locked) problems.push('toggle-unlock');
+  WH.shop.toggleLock(1);
+  if (!G.shop.slots[1].locked) problems.push('toggle-lock');
+
+  // Restock: 10 then 20 then 40, carried by unlocked slots; locked preserved.
+  G.shop.slots[2] = { id: 'speed', locked: true };
+  G.tokens = 1000;
+  if (!WH.shop.restock() || G.tokens !== 990 || G.shop.restockCost !== 20 ||
+      G.shop.slots[2].id !== 'speed' || !G.shop.slots[2].locked) problems.push('restock-1');
+  if (!WH.shop.restock() || G.tokens !== 970 || G.shop.restockCost !== 40 ||
+      G.shop.slots[2].id !== 'speed') problems.push('restock-2');
+  const ids = G.shop.slots.map(s => s.id);
+  if (new Set(ids).size !== 3) problems.push('restock-dupes:' + ids.join(','));
+  WH.shop.close();
+  if (G.mode !== 'play' || !dom.shop.hidden) problems.push('shop-close');
+  WH.game.select('vanilla');
+  if (G.tokens !== 0 || G.shop.restockCost !== CFG.restockBase || !dom.shop.hidden) problems.push('reset-shop-state');
+  G.mode = 'play';
+
+  if (problems.length) {
+    console.error('sim.js: deterministic token/shop check failed: ' + problems.join(', '));
+    process.exit(1);
+  }
+  console.log('  token pickups / magnet / shop pricing, locks & restock check: OK');
+}
+
+// Deterministic upgrade-available notification check: hidden when no current
+// shop offer is affordable, shown in play when at least one is, badge sits
+// right of the token counter, notice sits above the stamina bar, and both hide
+// in shop/select/ready/over/devtools. Text is purple and the hollow ring pulses.
+{
+  const WH = sim.win.WH, G = sim.G, dom = WH.dom;
+  const problems = [];
+  const starPanelRe = /<div class="star-panel"[^>]*>[\s\S]*?<span class="val" id="hStars">[\s\S]*?<\/span><span class="upgrade-ring" id="upgradeBadge" hidden aria-hidden="true">!<\/span><\/div>/;
+  if (!starPanelRe.test(html)) problems.push('markup-ring-right-of-tokens');
+  if (!/<div class="upgrade-notice" id="upgradeNotice"[^>]*hidden[^>]*>upgrade available! press 'F'<\/div>/.test(html)) {
+    problems.push('markup-notice-text');
+  }
+  const staminaRe = /<div class="stamina">\s*<div class="upgrade-notice"[^>]*>[\s\S]*?<\/div>\s*<div class="stamina-track"/;
+  if (!staminaRe.test(html)) problems.push('markup-notice-above-stamina');
+  const noticeCss = (html.match(/\.upgrade-notice\s*\{[^}]*\}/) || [''])[0];
+  if (!/border:\s*2px solid var\(--token\)/.test(noticeCss) || !/(?:^|[;{\s])color:\s*var\(--token\)/.test(noticeCss)) {
+    problems.push('notice-purple-outline-text');
+  }
+  const ringCss = (html.match(/\.upgrade-ring\s*\{[^}]*\}/) || [''])[0];
+  if (!/border:\s*3px solid var\(--token\)/.test(ringCss) || !/border-radius:\s*50%/.test(ringCss) ||
+      !/background:\s*transparent/.test(ringCss) || !/animation:\s*upgradeRingPulse/.test(ringCss)) {
+    problems.push('ring-hollow-pulse-css');
+  }
+  if (!/@keyframes upgradeRingPulse\s*\{[\s\S]*?scale\(\.82\)[\s\S]*?scale\(1\.14\)/.test(html)) {
+    problems.push('ring-expand-shrink-keyframes');
+  }
+  if (!/\.star-panel\.can-buy \.val\s*\{[^}]*color:\s*var\(--token\)/.test(html)) problems.push('token-text-purple-css');
+
+  WH.game.select('vanilla');
+  G.mode = 'play';
+  G.shop.slots = [
+    { id: 'fire', locked: false },
+    { id: 'dmg', locked: false },
+    { id: 'cd', locked: false }
+  ];
+  G.U.n = {};
+  G.tokens = 9;
+  WH.hud.update();
+  if (!dom.upgradeNotice.hidden || !dom.upgradeBadge.hidden ||
+      dom.starPanel.className !== 'star-panel') problems.push('hidden-when-unaffordable');
+
+  // Cheapest current offer (Quick dash base 10) becomes affordable.
+  G.tokens = 10;
+  WH.hud.update();
+  if (dom.upgradeNotice.hidden || dom.upgradeBadge.hidden ||
+      dom.starPanel.className !== 'star-panel can-buy') problems.push('shown-when-affordable');
+
+  // Owned stacks raise that offer's price (10 * 1.5 -> 15).
+  G.U.n.cd = 1;
+  G.tokens = 14;
+  WH.hud.update();
+  if (!dom.upgradeNotice.hidden || !dom.upgradeBadge.hidden) problems.push('hidden-when-owned-price-unmet');
+  G.tokens = 15;
+  WH.hud.update();
+  if (dom.upgradeNotice.hidden || dom.upgradeBadge.hidden) problems.push('shown-when-owned-price-met');
+
+  // Hide in every non-play / paused state, including the open shop.
+  G.tokens = 100;
+  WH.shop.open();
+  WH.hud.update();
+  if (G.mode !== 'shop' || !dom.upgradeNotice.hidden || !dom.upgradeBadge.hidden) problems.push('hidden-in-shop');
+  WH.shop.close();
+  WH.hud.update();
+  if (dom.upgradeNotice.hidden || dom.upgradeBadge.hidden) problems.push('reshown-after-shop');
+  for (const mode of ['ready', 'select', 'over']) {
+    G.mode = mode;
+    WH.hud.update();
+    if (!dom.upgradeNotice.hidden || !dom.upgradeBadge.hidden) problems.push('hidden-in-' + mode);
+  }
+  G.mode = 'play';
+  WH.hud.update();
+  G.dev.open = true;
+  WH.hud.update();
+  if (!dom.upgradeNotice.hidden || !dom.upgradeBadge.hidden) problems.push('hidden-in-devtools');
+  G.dev.open = false;
+  G.tokens = 0;
+  G.U.n = {};
+  WH.game.select('vanilla');
+  G.mode = 'play';
+  G.shop.slots = [];
+  WH.hud.update();
+
+  if (problems.length) {
+    console.error('sim.js: upgrade notification check failed: ' + problems.join(', '));
+    process.exit(1);
+  }
+  console.log('  upgrade-available notification check: OK');
 }
 
 if (isBeamerVariant && (stats.beamerSpawned === 0 || stats.beamerFireFrames === 0)) {

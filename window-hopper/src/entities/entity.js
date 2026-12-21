@@ -6,7 +6,7 @@
  * helper, blue-unit damage, pending-outline helper, spawn-in draw wrapper,
  * hit/kill handling and dispatch to type files.
  * Reads: WH.G { entities, pending, P, W, H, S, t, kills, U }, WH.CFG, WH.util,
- *        WH.COL, WH.dom.ctx, WH.difficulty, WH.fx, WH.xp, WH.player.
+ *        WH.COL, WH.dom.ctx, WH.difficulty, WH.fx, WH.tokens, WH.player.
  * Exposes: WH.entityTypes (filled by crawler.js/shooter.js/strafer.js/gunner.js/dasher.js/beamer.js),
  *          WH.entity { makeEntity, updateEntity, separateEntities, drawEntity,
  *                      drawPending, drawPendingOutline, drawShape, killEntity,
@@ -365,15 +365,15 @@
   }
 
   // Death: 24 particles (blue for blue units, red for red), a short
-  // radial flash; only red-entity deaths count as kills and grant XP.
+  // radial flash; only red-entity deaths count as kills and drop token pickups.
   // Necromancer converts defeated red entities into decaying blue allies
-  // after awarding the kill and XP.
+  // after awarding the kill and dropping tokens.
   function killEntity(e) {
     WH.fx.explode(e.x, e.y, 24, 14, e.blue ? COL.arrow : undefined);
     WH.fx.flash(e.x, e.y, 0.2);
     if (e.blue) return;
     G.kills++;
-    WH.xp.addXp(WH.xp.gainFor(e.type));
+    WH.tokens.drop(e.x, e.y, e.type);
     if (WH.shifters.is('necromancer')) raiseAlly(e);
   }
 

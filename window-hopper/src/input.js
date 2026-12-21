@@ -1,8 +1,9 @@
-/* input.js — owns keyboard/pointer/focus listeners and select -> ready -> play /
- * level-up key handling; R immediately returns to Shifter selection; G toggles
- * the secret dev tools during play (other input is swallowed while they are open).
- * Reads: WH.G { mode, keys, mouse, dashBuf }, WH.dom { stage, lvCards },
- *        WH.game.toSelect/select, WH.hud.setHint, WH.xp.choose.
+/* input.js — owns keyboard/pointer/focus listeners and select -> ready -> play
+ * key handling, F toggles the paused shop (Esc closes), R immediately returns
+ * to Shifter selection; G toggles the secret dev tools during play (other input
+ * is swallowed while they are open).
+ * Reads: WH.G { mode, keys, mouse, dashBuf }, WH.dom { stage, shopCards, shopRestock },
+ *        WH.game.toSelect/select, WH.hud.setHint, WH.shop.
  * Exposes: WH.input { init }.
  */
 (function () {
@@ -11,7 +12,7 @@
   const G = WH.G;
   const dom = WH.dom;
 
-  // Cards offered per level-up (CFG.upgradeChoices = 6): keyboard 1-6 and clicks.
+  // Shifter selection cards: keyboard 1-6 and clicks.
   const PICK = {
     Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4, Digit6: 5,
     Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3, Numpad5: 4, Numpad6: 5
@@ -32,6 +33,14 @@
         if (G.mode === 'play') { WH.devtools.open(); return; }
       }
       if (WH.devtools.isOpen()) return;                          // paused dev tools swallow all other input
+      if (e.code === 'KeyF' && !e.repeat) {
+        if (G.mode === 'play') { WH.shop.open(); return; }
+        if (G.mode === 'shop') { WH.shop.close(); return; }
+      }
+      if (G.mode === 'shop') {
+        if (e.code === 'Escape') WH.shop.close();
+        return;
+      }
       if (e.code === 'KeyR') { WH.game.toSelect(); return; }
       if (G.mode === 'select') {
         if (e.code in PICK) {
@@ -41,11 +50,6 @@
         return;
       }
       if (G.mode === 'over') return;
-      if (G.mode === 'levelup') {
-        if (e.code in PICK) WH.xp.choose(PICK[e.code]);
-        else G.keys[e.code] = true;
-        return;
-      }
       const wasReady = G.mode === 'ready';
       if (wasReady && e.code !== 'Tab') begin();
       G.keys[e.code] = true;
@@ -61,6 +65,7 @@
     });
     dom.stage.addEventListener('pointerdown', e => {
       if (WH.devtools.isOpen()) return;
+      if (G.mode === 'shop') return;                              // shop buttons keep focus
       dom.stage.focus();
       if (G.mode === 'select' || G.mode === 'over') return;
       if (G.mode === 'play' || G.mode === 'ready') {
@@ -73,10 +78,15 @@
       const b = e.target.closest ? e.target.closest('.card') : null;
       if (b && G.mode === 'select') WH.game.select(b.dataset.id);
     });
-    dom.lvCards.addEventListener('click', e => {
-      const b = e.target.closest ? e.target.closest('.card') : null;
-      if (b) WH.xp.choose(+b.dataset.i);
+    dom.shopCards.addEventListener('click', e => {
+      const t = e.target;
+      if (!t || !t.closest) return;
+      const lock = t.closest('[data-lock]');
+      if (lock) { WH.shop.toggleLock(+lock.dataset.lock); return; }
+      const buy = t.closest('[data-buy]');
+      if (buy) WH.shop.buy(+buy.dataset.buy);
     });
+    dom.shopRestock.addEventListener('click', () => { WH.shop.restock(); });
   }
 
   WH.input = { init };

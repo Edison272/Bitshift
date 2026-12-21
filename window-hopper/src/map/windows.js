@@ -2,7 +2,7 @@
  * placement (slightly clustered, <= half-width overlap, low-HP adjacency),
  * spawn timer + immediate refill to the normal window cap (red windows are
  * extra and never consume the cap), helpful teal windows rolled from the
- * current Shifter's pool (default heal/bonusXp; consumed helpers revert to
+ * current Shifter's pool (default heal/bonusTokens; consumed helpers revert to
  * gray), character window abilities spawned as extra helpful windows on their
  * own cooldown, tele -> live -> blink -> dead lifecycle, blink safety rule, red-window rune telegraphs,
  * platform support check (player counts as supported/inside when any part of
@@ -24,7 +24,7 @@
   const ctx = WH.dom.ctx;
   const COL = WH.COL;
   const HELP_LABELS = {
-    heal: 'Heal', bonusXp: 'Bonus XP', extraDash: 'Extra Dash',
+    heal: 'Heal', bonusTokens: 'Bonus Tokens', extraDash: 'Extra Dash',
     shield: 'Shield', haste: 'Haste', freeze: 'Freeze Trap', reinforce: 'Reinforcements'
   };
 
@@ -37,7 +37,7 @@
   // Roll a helpful-window type from the current Shifter's pool using effective weights.
   function rollHelp(red) {
     if (red || Math.random() >= CFG.helpfulChance) return null;
-    const pool = (WH.shifters && WH.shifters.current().helpers) || ['heal', 'bonusXp'];
+    const pool = (WH.shifters && WH.shifters.current().helpers) || ['heal', 'bonusTokens'];
     let total = 0;
     for (const h of pool) total += helpWeight(h);
     let r = Math.random() * total;
@@ -229,7 +229,7 @@
   // Apply helpful-window effects for the current frame. Every helper arms once
   // on first entry and consumes the window, reverting it to normal gray:
   // Heal (+2 HP and, for Commander, heals blue reinforcements in the rect),
-  // Bonus XP, Extra Dash (cooldown -> 0), Haste (+35% attack speed for 3s),
+  // Bonus Tokens, Extra Dash (cooldown -> 0), Haste (+35% attack speed for 3s),
   // and Reinforcements (Commander spawns 2-3 + count-upgrade blue crawlers at
   // 75% base stats). Legacy Shield/Freeze branches remain unreachable.
   // Commander reinforcement types by upgrade tier: shooters are always the
@@ -297,8 +297,8 @@
             if (e.blue && e.hp > 0 && pointInWin(e.x, e.y, w)) WH.entity.healBlue(e, CFG.helpHeal);
           }
         }
-      } else if (help === 'bonusXp') {
-        WH.xp.addXp(CFG.helpXp);
+      } else if (help === 'bonusTokens') {
+        WH.tokens.grant(CFG.helpTokens);
       } else if (help === 'extraDash') {
         P.stamina = P.staminaMax;
         WH.fx.explode(P.x, P.y, 12, 8, COL.arrow);

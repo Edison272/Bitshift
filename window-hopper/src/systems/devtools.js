@@ -62,7 +62,7 @@
   }
 
   // Remove every red entity, pending red spawn telegraph and in-flight red shot;
-  // blue units, windows, blue shots and fx stay. No kills or XP are awarded.
+  // blue units and windows stay. No kills or tokens are awarded.
   function clearEnemies() {
     G.entities = G.entities.filter(e => e.blue);
     G.pending = [];

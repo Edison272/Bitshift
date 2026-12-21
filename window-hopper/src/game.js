@@ -16,10 +16,11 @@
   const { rand, shuffle, TAU } = WH.util;
 
   function reset() {
-    G.wins = []; G.ghosts = []; G.entities = []; G.pending = []; G.blueShots = []; G.redShots = []; G.fx = [];
-    G.t = 0; G.stranded = 0; G.kills = 0; G.spawnT = 1.5; G.edgeT = 1.5; G.gunnerT = CFG.gunnerEvery; G.lastBlink = -9; G.dashBuf = 0;
+    G.wins = []; G.ghosts = []; G.pickups = []; G.entities = []; G.pending = []; G.blueShots = []; G.redShots = []; G.fx = [];
+    G.t = 0; G.stranded = 0; G.kills = 0; G.tokens = 0; G.spawnT = 1.5; G.edgeT = 1.5; G.gunnerT = CFG.gunnerEvery; G.lastBlink = -9; G.dashBuf = 0;
     G.capHeld = false; G.deathT = 0;
-    G.lvl = 1; G.xp = 0; G.need = CFG.xpFirstLevel; G.picks = 0; G.options = []; G.shake = 0;
+    G.shop = { slots: [], restockCost: CFG.restockBase };
+    G.shake = 0;
     G.U = { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, slow: 0, regen: 0, momentum: 0, allyHp: 0, allyHaste: 0, necroLife: 0, allyCount: 0, allyTier: 0, atkSize: 0, n: {} };
     const sh = WH.shifters.current();
     G.abilityT = WH.windows.abilityCooldown();                 // first window ability after one full cooldown
@@ -28,7 +29,7 @@
       for (const k of Object.keys(sh.startingUpgrades)) G.U.n[k] = sh.startingUpgrades[k];
     }
     G.dev = { open: false, hidden: false };
-    WH.xp.hideOverlay();
+    WH.shop.hide();
     if (WH.devtools) WH.devtools.render();
     WH.player.reset();                                        // reset first so placement sees full health
     const cw = G.W / 3, ch = G.H / 3;
@@ -65,6 +66,7 @@
     WH.projectiles.updateRedShots(dt);
     if (G.mode === 'over') return;
     G.entities = G.entities.filter(e => e.hp > 0);
+    WH.tokens.update(dt);
     WH.fx.update(dt);
   }
 
@@ -138,6 +140,7 @@
     for (const e of G.entities) withSpiral(e.x, e.y, () => WH.entity.drawEntity(e));
     for (const b of G.redShots) withSpiral(b.x, b.y, () => WH.projectiles.drawRedShot(b));
     for (const b of G.blueShots) withSpiral(b.x, b.y, () => WH.projectiles.drawBlueShot(b));
+    for (const t of G.pickups) withSpiral(t.x, t.y, () => WH.tokens.drawPickup(t));
     withSpiral(G.P.x, G.P.y, () => WH.player.draw());
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -155,7 +158,7 @@
     if (G.W && G.H) {
       const sx = nW / G.W, sy = nH / G.H;
       for (const w of G.wins) { w.x *= sx; w.y *= sy; w.w *= sx; w.h *= sy; }
-      for (const l of [G.entities, G.pending, G.blueShots, G.redShots]) for (const o of l) { o.x *= sx; o.y *= sy; }
+      for (const l of [G.entities, G.pending, G.blueShots, G.redShots, G.pickups]) for (const o of l) { o.x *= sx; o.y *= sy; }
       if (G.P) { G.P.x *= sx; G.P.y *= sy; }
       G.mouse.x *= sx; G.mouse.y *= sy;
       G.ghosts = []; G.fx = [];

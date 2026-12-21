@@ -1,8 +1,10 @@
-/* hud.js — owns the DOM HUD (time, HP, kills, windows, eligible red-entity
- * count / red-entity cap, stranded), the golden XP bar/Lvl label, the
- * stamina bar (segmented by dash capacity) and the hint line.
- * Reads: WH.G { t, wins, stranded, P, kills, lvl, xp, need, mode }, WH.CFG,
- *        WH.difficulty.target(), eligibleCount(), redCap(), WH.dom.
+/* hud.js — owns the DOM HUD (centered stats strip, large top-right HP panel,
+ * large top-left star token counter with upgrade-available ring, kill/enemy
+ * counters, stranded), the segmented stamina bar, the upgrade-available notice
+ * above it and the hint line.
+ * Reads: WH.G { t, wins, stranded, P, kills, tokens, mode }, WH.CFG,
+ *        WH.difficulty.target(), eligibleCount(), redCap(), WH.shop.hasAffordable(),
+ *        WH.devtools.isOpen(), WH.dom.
  * Exposes: WH.hud { update, setHint, fmt, state }.
  */
 (function () {
@@ -38,27 +40,31 @@
     const hp = G.P ? G.P.hp + ' / ' + G.P.maxHp : '';
     const cap = WH.difficulty.eligibleCount() + ' / ' + WH.difficulty.redCap();
     const shifter = WH.shifters.current().name;
-    const key = [a, b, c, hp, G.kills, G.lvl, G.xp, G.need, cap, shifter].join('|');
+    const notice = G.mode === 'play' && !(WH.devtools && WH.devtools.isOpen()) &&
+      !!(WH.shop && WH.shop.hasAffordable());
+    const key = [a, b, c, hp, G.kills, G.tokens, cap, shifter, G.mode, notice ? 1 : 0].join('|');
     if (key === state.lastHud) return;
     state.lastHud = key;
     dom.hTime.textContent = a; dom.hWin.textContent = b; dom.hStr.textContent = c;
     dom.hHp.textContent = hp; dom.hKills.textContent = G.kills; dom.hCap.textContent = cap;
     if (dom.hShifter) dom.hShifter.textContent = shifter;
-    dom.xpLab.textContent = 'Lvl ' + G.lvl;
-    dom.xpFill.style.width = (G.xp / G.need * 100) + '%';
+    if (dom.hStars) dom.hStars.textContent = String(G.tokens);
+    if (dom.upgradeNotice) dom.upgradeNotice.hidden = !notice;
+    if (dom.upgradeBadge) dom.upgradeBadge.hidden = !notice;
+    if (dom.starPanel) dom.starPanel.className = notice ? 'star-panel can-buy' : 'star-panel';
   }
 
   function setHint() {
-    dom.hint.hidden = G.mode === 'levelup' || G.mode === 'select';
+    dom.hint.hidden = G.mode === 'shop' || G.mode === 'select';
     if (G.mode === 'ready') {
       dom.hint.className = 'hint ready';
       dom.hint.textContent = WH.shifters.current().name + ' selected - click or press any key to start (R to change Shifter)';
     } else if (G.mode === 'over') {
       dom.hint.className = 'hint over';
-      dom.hint.textContent = 'Down at Lvl ' + G.lvl + ' · survived ' + fmt(G.t) + ' · ' + G.kills + ' kills · press R to choose a Shifter';
+      dom.hint.textContent = 'Down - ' + G.kills + ' kills - ' + G.tokens + ' tokens - survived ' + fmt(G.t) + ' - press R to choose a Shifter';
     } else if (G.mode === 'play') {
       dom.hint.className = 'hint';
-      dom.hint.textContent = 'WASD move · Space dash · Mouse aims, auto-fire · R change Shifter';
+      dom.hint.textContent = 'WASD move - Space dash - F shop - Mouse aims, auto-fire - R change Shifter';
     }
   }
 
