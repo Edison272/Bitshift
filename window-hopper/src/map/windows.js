@@ -4,16 +4,21 @@
  * extra and never consume the cap), helpful teal windows rolled from the
  * current Shifter's pool (default heal/bonusXp; consumed helpers revert to
  * gray), character window abilities spawned as extra helpful windows on their
- * own cooldown, tele -> live -> blink -> dead lifecycle, blink safety rule, red-window rune telegraphs,
- * platform support check (player counts as supported/inside when any part of
- * its hitbox circle overlaps a live/blink window rect, not just its center)
- * and window drawing.
- * Reads: WH.G { wins, pending, entities, t, lastBlink, spawnT, P, W, H, S },
- *        WH.CFG, WH.util, WH.COL, WH.dom.ctx, WH.difficulty, WH.player.dashDistance,
- *        WH.spawner.pickType, WH.fx.plusBurst/explode, WH.entity.makeEntity.
+ * own cooldown, downloadable gray-green upgrade windows with a separate cap
+ * and spawn timer (25% mystery variant locking 3 offers), tele -> live ->
+ * blink -> dead lifecycle, blink safety rule,
+ * red-window rune telegraphs, platform support check (any part of the player
+ * hitbox circle overlaps a live/blink window rect) and window drawing.
+ * Active upgrade windows are always drawn above every other window type.
+ * Reads: WH.G { wins, pending, entities, t, lastBlink, spawnT, upgradeSpawnT, P, W, H, S },
+ *        WH.CFG, WH.util, WH.COL, WH.dom.ctx, WH.difficulty, WH.upgrades,
+ *        WH.player.dashDistance, WH.spawner.pickType, WH.fx.plusBurst/explode,
+ *        WH.entity.makeEntity.
  * Exposes: WH.windows { make, randSize, place, spawnWindow, updateSpawnTimer,
- *          updateAbility, abilityCooldown, spawnAbilityWindow, updateHelpful,
- *          update, canBlink, supported, draw }.
+ *          upgradeCount, upgradeTarget, upgradeCooldown, spawnUpgradeWindow,
+ *          updateUpgradeSpawnTimer, updateAbility, abilityCooldown,
+ *          spawnAbilityWindow, updateHelpful, update, canBlink, supported,
+ *          playerTouchesWin, draw }.
  */
 (function () {
   'use strict';
@@ -51,21 +56,29 @@
   function make(x, y, w, h, phase, teleDur, liveDur, red, helpOverride) {
     const help = red ? null : (helpOverride !== undefined ? helpOverride : rollHelp(false));
     return {
-      x, y, w, h, phase, age: 0, teleDur, liveDur, blinkDur: CFG.blink,
+      x, y, w, h, phase, age: 0, lifeAge: 0, lifeTicked: false, teleDur, liveDur, blinkDur: CFG.blink,
       red: !!red, redOrigin: !!red, help, used: false, fade: 0
     };
   }
 
+  // Normal windows count toward the ordinary cap; red, ability, and every
+  // upgrade-origin window (including consumed gray remnants) do not.
   function normalCount() {
     let n = 0;
-    for (const w of G.wins) if (!w.redOrigin && !w.abilityWindow) n++;
+    for (const w of G.wins) if (!w.redOrigin && !w.abilityWindow && !w.upgradeOrigin && !w.upgrade) n++;
+    return n;
+  }
+
+  function upgradeCount() {
+    let n = 0;
+    for (const w of G.wins) if (w.upgrade && w.phase !== 'dead') n++;
     return n;
   }
 
   function randSize() {
-    const m = Math.min(G.W, G.H);
-    if (Math.random() < 0.3) { const s = rand(0.2, 0.34) * m; return [s, s]; }
-    return [rand(0.18, 0.42) * G.W, rand(0.18, 0.42) * G.H];
+    const m = Math.min(G.W, G.H), sz = CFG.windowSizeMult == null ? 1 : CFG.windowSizeMult;
+    if (Math.random() < 0.3) { const s = rand(0.2, 0.34) * m * sz; return [s, s]; }
+    return [rand(0.18, 0.42) * G.W * sz, rand(0.18, 0.42) * G.H * sz];
   }
 
   // Share of the narrower window's width that two overlapping windows may cover.
@@ -80,10 +93,10 @@
   // CFG.overlapWidthMax width), then prefer windows that sit somewhat close to
   // the nearest existing window without biasing placement toward the map
   // center. At low player health, strongly prefer spawning next to an existing
-  // window.
-  function place(ovLimit) {
+  // window. `avoidUpgradeOverlap` keeps upgrade windows from stacking on each other.
+  function place(ovLimit, avoidUpgradeOverlap) {
     const wins = G.wins;
-    const stable = wins.filter(w => w.phase === 'live' && w.liveDur - w.age > 1);
+    const stable = wins.filter(w => w.phase === 'live' && w.liveDur - (w.lifeAge || 0) > 1);
     const pool = stable.length ? stable : wins.filter(w => w.phase === 'live');
     const low = !!(G.P && G.P.hp > 0 && G.P.hp / G.P.maxHp <= 0.5);
     const clusterW = low ? 2.0 : 0.85, noise = low ? 0.14 : 0.28;
@@ -94,6 +107,7 @@
         const c = { x: rand(0, G.W - w), y: rand(0, G.H - h), w, h };
         if (pool.length && !pool.some(q => rectGap(c, q) <= WH.player.dashDistance() * CFG.reachFrac)) continue;
         if (wins.some(q => overlapFrac(c, q) > ovLimit || overlapWidthFrac(c, q) > CFG.overlapWidthMax)) continue;
+        if (avoidUpgradeOverlap && wins.some(q => q.upgrade && overlapFrac(c, q) > 0)) continue;
         let nearest = Infinity;
         for (const q of wins) { const gap = rectGap(c, q); if (gap < nearest) nearest = gap; }
         const clusterD = isFinite(nearest) ? Math.min(1, nearest / (G.S * 8)) : 1;
@@ -108,9 +122,16 @@
     return null;
   }
 
-  function addWindow(c, red, k) {
+  // Gray-window lifetime at difficulty k, including Sturdy windows (+25%/stack)
+  // and the global +6% window-lifetime increase.
+  function grayLife(k) {
     let life = lerp(rand(CFG.liveStart[0], CFG.liveStart[1]), rand(CFG.liveEnd[0], CFG.liveEnd[1]), k);
-    life *= CFG.newLifeMult * G.U.life;                         // non-starting windows live 30% longer
+    life *= CFG.newLifeMult * ((G.U && G.U.life) || 1);
+    return life * (CFG.windowLifeMult == null ? 1 : CFG.windowLifeMult);
+  }
+
+  function addWindow(c, red, k) {
+    const life = grayLife(k);
     const win = make(c.x, c.y, c.w, c.h, 'tele', lerp(CFG.teleStart, CFG.teleEnd, k), life, red);
     win.blinkDur = lerp(CFG.blink, CFG.blinkEnd, k);
     G.wins.push(win);
@@ -132,8 +153,7 @@
 
   function spawnWindow() {
     const k = WH.difficulty.ramp();
-    // Only normal windows count toward the cap; red windows are extra and
-    // never block or consume a normal slot.
+    // Only normal windows count toward the cap; red and upgrade windows are extra.
     if (normalCount() >= WH.difficulty.target()) return false;
     const c = place(CFG.overlapMax);
     if (!c) return false;
@@ -148,8 +168,8 @@
 
   // Keep the map at the normal window cap: any deficit (normal window expired
   // or target rose) is refilled immediately instead of waiting for the next
-  // spawn tick; the faster spawn timer still drives regular attempts. Red
-  // windows spawn as extras alongside refills and are never counted.
+  // spawn tick; the faster spawn timer still drives regular attempts. Red and
+  // upgrade windows are separate and never counted here.
   function updateSpawnTimer(dt, k) {
     G.spawnT -= dt;
     if (G.spawnT <= 0) {
@@ -160,6 +180,67 @@
     for (let i = 0; i < 3 && normalCount() < target; i++) {
       if (!spawnWindow()) break;
     }
+  }
+
+  // ---- Downloadable upgrade windows: separate cap + spawn cadence ----
+  // Concurrent upgrade windows scale directly with player level, reaching
+  // capEnd (3) at capLevel (6): L1-3 -> 1, L4-5 -> 2, L6+ -> 3.
+  function upgradeTarget() {
+    const U = CFG.upgrades;
+    const span = Math.max(1, (U.capLevel || 6) - 1);
+    const t = Math.max(0, Math.min(1, ((G.lvl || 1) - 1) / span));
+    const n = Math.floor(U.capStart + (U.capEnd - U.capStart) * t + 1e-9);
+    return Math.max(U.capStart, Math.min(U.capEnd, n));
+  }
+
+  function upgradeCooldown() {
+    const U = CFG.upgrades, k = WH.difficulty.ramp();
+    return Math.max(0.5, lerp(U.cooldownStart, U.cooldownEnd, k));
+  }
+
+  function activeUpgradeIds() {
+    const ids = [];
+    for (const w of G.wins) {
+      if (!w.upgrade) continue;
+      if (w.upgrade.mystery && w.upgrade.choices) {
+        for (const c of w.upgrade.choices) ids.push(c.id);
+      } else {
+        ids.push(w.upgrade.id);
+      }
+    }
+    return ids;
+  }
+
+  function spawnUpgradeWindow() {
+    if (upgradeCount() >= upgradeTarget()) return false;
+    const U = CFG.upgrades;
+    const exclude = activeUpgradeIds();
+    let offer = null;
+    if (U.mysteryChance && Math.random() < U.mysteryChance) {
+      offer = WH.upgrades.rollMysteryOffer(exclude);
+    }
+    if (!offer) offer = WH.upgrades.rollOffer(exclude);
+    if (!offer) return false;
+    const c = place(CFG.overlapMax, true);
+    if (!c) return false;
+    const k = WH.difficulty.ramp();
+    const lifeMult = CFG.windowLifeMult == null ? 1 : CFG.windowLifeMult;
+    // Roughly gray lifetime + download time * 0.75, with the global +6% included.
+    const life = (grayLife(k) * 1 / lifeMult + offer.total * U.lifeFactor) * lifeMult;
+    const win = make(c.x, c.y, c.w, c.h, 'tele', lerp(CFG.teleStart, CFG.teleEnd, k), life, false, null);
+    win.blinkDur = lerp(CFG.blink, CFG.blinkEnd, k);
+    win.upgrade = offer;
+    win.upgradeOrigin = true;
+    G.wins.push(win);
+    return true;
+  }
+
+  function updateUpgradeSpawnTimer(dt) {
+    if (!CFG.upgrades || !WH.upgrades) return;
+    G.upgradeSpawnT = Math.max(0, (G.upgradeSpawnT == null ? CFG.upgrades.firstDelay : G.upgradeSpawnT) - dt);
+    if (G.upgradeSpawnT > 0) return;
+    if (spawnUpgradeWindow()) G.upgradeSpawnT = upgradeCooldown();
+    else G.upgradeSpawnT = 0.5;                                // cap full or no eligible offer: retry shortly
   }
 
   // Character window abilities: each Shifter's special helpful window is no
@@ -181,7 +262,8 @@
     if (!ability) return false;
     const c = place(CFG.overlapMax);
     if (!c) return false;
-    const life = (CFG.abilityWindowLife || 10) * ((G.U && G.U.life) || 1);
+    const life = (CFG.abilityWindowLife || 10) * ((G.U && G.U.life) || 1) *
+      (CFG.windowLifeMult == null ? 1 : CFG.windowLifeMult);
     const win = make(c.x, c.y, c.w, c.h, 'tele', CFG.teleStart, life, false, ability);
     win.abilityWindow = true;
     G.wins.push(win);
@@ -319,16 +401,27 @@
     }
   }
 
-  // Advance ages, fades and phase transitions; cull dead windows.
+  // Advance ages, fades and phase transitions; cull dead windows. `age` drives
+  // animations/pop/blink; `lifeAge` tracks live lifetime and freezes while the
+  // player is actively downloading from an unfinished upgrade window.
   function update(dt) {
     for (const w of G.wins) {
       w.age += dt;
       if (w.fade > 0) w.fade = Math.max(0, w.fade - dt);
-      if (w.phase === 'tele' && w.age >= w.teleDur) {
-        w.phase = 'live'; w.age = 0;
-        if (w.red) { w.red = false; w.fade = CFG.redFade; }      // red entities drop in, then the window turns normal (still redOrigin)
+      if (w.phase === 'tele') {
+        if (w.age >= w.teleDur) {
+          w.phase = 'live'; w.age = 0; w.lifeAge = 0; w.lifeTicked = false;
+          if (w.red) { w.red = false; w.fade = CFG.redFade; }    // red entities drop in, then the window turns normal (still redOrigin)
+        }
       }
-      else if (w.phase === 'live' && w.age >= w.liveDur && canBlink(w)) { w.phase = 'blink'; w.age = 0; G.lastBlink = G.t; }
+      else if (w.phase === 'live') {
+        const hold = !!(w.upgrade && playerTouchesWin(w));       // active download pauses lifetime
+        w.lifeTicked = !hold;
+        if (!hold) w.lifeAge = (w.lifeAge || 0) + dt;
+        if (w.lifeAge >= w.liveDur && canBlink(w)) {
+          w.phase = 'blink'; w.age = 0; w.lifeTicked = false; G.lastBlink = G.t;
+        }
+      }
       else if (w.phase === 'blink' && w.age >= w.blinkDur) { w.phase = 'dead'; }
     }
     G.wins = G.wins.filter(w => w.phase !== 'dead');
@@ -352,9 +445,153 @@
     ctx.restore();
   }
 
+  // ---- Upgrade window rendering ----
+  function upgradeBarH(w) {
+    return Math.max(10, Math.min(w.h * 0.14, G.S * 0.6));
+  }
+
+  function splitUpgradeLabel(name, maxChars) {
+    const text = String(name || '');
+    if (text.length <= maxChars) return [text];
+    const words = text.split(/\s+/);
+    if (words.length < 2) return [text];
+    let best = [text], bestMax = text.length;
+    for (let i = 1; i < words.length; i++) {
+      const a = words.slice(0, i).join(' '), b = words.slice(i).join(' ');
+      const longest = Math.max(a.length, b.length);
+      if (longest < bestMax) { bestMax = longest; best = [a, b]; }
+    }
+    return best;
+  }
+
+  function drawUpgradeTitle(w, barH, preview) {
+    const fs = Math.max(7, Math.min(12, barH * 0.65));
+    const mystery = !!(w.upgrade && w.upgrade.mystery);
+    ctx.save();
+    ctx.font = '700 ' + fs + 'px "Space Grotesk", system-ui, sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const dotCol = preview ? (mystery ? COL.upgAlt : COL.upgAccent) : (mystery ? COL.upgAlt : COL.upgEdge);
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath(); ctx.arc(w.x + 9 + i * 9, w.y + barH / 2, 2, 0, TAU);
+      ctx.fillStyle = dotCol; ctx.fill();
+    }
+    ctx.fillStyle = preview ? COL.upgInk : '#142b20';
+    ctx.fillText(mystery ? 'MYSTERY' : 'UPGRADE', w.x + barH + 3, w.y + barH / 2 + 0.5);
+    ctx.restore();
+  }
+
+  function drawUpgradeContent(w, preview) {
+    const u = w.upgrade;
+    if (!u || !u.def) return;
+    const barH = upgradeBarH(w);
+    const footH = Math.max(19, Math.min(34, w.h * 0.23));
+    const top = w.y + barH, mainH = Math.max(20, w.h - barH - footH);
+    const innerW = Math.max(20, w.w - 10);
+    const iconR = Math.max(7, Math.min(innerW * 0.21, mainH * 0.24));
+    const cx = w.x + w.w / 2;
+    WH.upgrades.drawIcon(u.def.icon, cx, top + mainH * 0.35, iconR);
+
+    const baseFs = Math.max(9, Math.min(18, w.w * 0.145, mainH * 0.24));
+    let lines = splitUpgradeLabel(u.def.name, Math.max(6, Math.floor(innerW / (baseFs * 0.56))));
+    let longest = 0;
+    for (const line of lines) longest = Math.max(longest, line.length);
+    const fs = Math.max(6.5, Math.min(baseFs, innerW / Math.max(1, longest * 0.56)));
+    const lineH = fs * 1.06;
+    const centerY = top + mainH * 0.79;
+    ctx.save();
+    ctx.font = '700 ' + fs + 'px "Space Grotesk", system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = COL.upgInk;
+    ctx.shadowColor = 'rgba(8, 28, 18, 0.72)'; ctx.shadowBlur = Math.max(1, fs * 0.22);
+    for (let i = 0; i < lines.length; i++) {
+      ctx.fillText(lines[i], cx, centerY + (i - (lines.length - 1) / 2) * lineH);
+    }
+    ctx.restore();
+
+    if (preview || (!u.started && !u.active)) return;
+    const fy = w.y + w.h - footH;
+    const frac = u.total > 0 ? Math.max(0, Math.min(1, u.progress / u.total)) : 0;
+    const remaining = Math.max(0, u.total - u.progress);
+    ctx.save();
+    ctx.globalAlpha *= u.active ? 1 : 0.72;
+    ctx.fillStyle = COL.upgTrack;
+    ctx.fillRect(w.x + 1, fy, w.w - 2, footH - 1);
+    ctx.strokeStyle = COL.upgEdge; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(w.x + 1, fy); ctx.lineTo(w.x + w.w - 1, fy); ctx.stroke();
+    const status = u.active ? 'downloading (' + remaining.toFixed(1) + 's)' : remaining.toFixed(1) + 's left';
+    const textFs = Math.max(6.5, Math.min(12, footH * 0.42, (w.w - 12) / Math.max(1, status.length * 0.62)));
+    ctx.font = '700 ' + textFs + 'px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = COL.upgInk;
+    ctx.fillText(status, cx, fy + footH * 0.34);
+    const pad = Math.max(4, Math.min(8, w.w * 0.055));
+    const bh = Math.max(3, footH * 0.2);
+    const by = fy + footH * 0.66, bw = Math.max(4, w.w - 2 * pad);
+    ctx.fillStyle = '#10251b';
+    ctx.fillRect(w.x + pad, by, bw, bh);
+    if (frac > 0) {
+      ctx.fillStyle = u.active ? COL.upgLoad : COL.upgEdge;
+      ctx.fillRect(w.x + pad, by, bw * frac, bh);
+    }
+    ctx.strokeStyle = COL.upgEdge; ctx.lineWidth = 1;
+    ctx.strokeRect(w.x + pad + 0.5, by + 0.5, bw - 1, bh - 1);
+    ctx.restore();
+  }
+
+  function drawUpgradeTele(w) {
+    const p = Math.max(0, Math.min(1, w.age / w.teleDur));
+    const barH = upgradeBarH(w);
+    ctx.save();
+    ctx.globalAlpha = 0.42 + 0.42 * p;
+    ctx.fillStyle = COL.upg;
+    ctx.fillRect(w.x, w.y, w.w, w.h);
+    ctx.fillStyle = COL.upgTrack;
+    ctx.fillRect(w.x, w.y, w.w, barH);
+    ctx.strokeStyle = COL.upgLoad; ctx.lineWidth = 2;
+    ctx.setLineDash([10, 8]); ctx.lineDashOffset = -G.t * 24;
+    ctx.strokeRect(w.x + 1, w.y + 1, w.w - 2, w.h - 2);
+    ctx.setLineDash([]);
+    drawUpgradeTitle(w, barH, true);
+    drawUpgradeContent(w, true);
+    ctx.restore();
+  }
+
+  function drawUpgradeLive(w, flash) {
+    const pop = w.phase === 'live' ? Math.min(1, w.age / 0.12) : 1;
+    const barH = upgradeBarH(w);
+    ctx.save();
+    ctx.globalAlpha = pop;
+    ctx.fillStyle = flash ? COL.flash : COL.upg;
+    ctx.fillRect(w.x, w.y, w.w, w.h);
+    ctx.fillStyle = flash ? COL.flash : COL.upgBar;
+    ctx.fillRect(w.x, w.y, w.w, barH);
+    ctx.strokeStyle = COL.upgEdge; ctx.lineWidth = 1;
+    ctx.strokeRect(w.x + 0.5, w.y + 0.5, w.w - 1, w.h - 1);
+    drawUpgradeTitle(w, barH, false);
+    drawUpgradeContent(w, false);
+    if (w.phase === 'live') {                                    // dark-gray lifetime ring in the top-right corner
+      const frac = Math.max(0, Math.min(1, 1 - (w.lifeAge || 0) / w.liveDur));
+      if (frac > 0) {
+        const lr = Math.max(5, Math.min(G.S * 0.38, w.w * 0.12, w.h * 0.12));
+        const pad = Math.max(4, G.S * 0.22);
+        const cx = w.x + w.w - lr - pad;
+        const cy = w.y + Math.max(barH, pad) + lr + pad * 0.5;
+        ctx.save();
+        ctx.strokeStyle = COL.load; ctx.lineWidth = Math.max(2.5, G.S * 0.17);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cx, cy, lr, -Math.PI / 2, -Math.PI / 2 + TAU * frac);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
   function draw(w) {
     const S = G.S;
     if (w.phase === 'tele') {
+      if (w.upgrade) { drawUpgradeTele(w); return; }
       const p = w.age / w.teleDur;
       ctx.save();
       ctx.globalAlpha = 0.4 + 0.6 * p;
@@ -366,6 +603,7 @@
       return;
     }
     const flash = w.phase === 'blink' && Math.floor(w.age * CFG.blinkHz * 2) % 2 === 0;
+    if (w.upgrade) { drawUpgradeLive(w, flash); return; }
     const pop = w.phase === 'live' ? Math.min(1, w.age / 0.12) : 1;
     const barH = Math.max(8, S * 0.45);
     ctx.save();
@@ -382,7 +620,7 @@
     ctx.strokeStyle = edgeCol; ctx.lineWidth = 1;
     ctx.strokeRect(w.x + 0.5, w.y + 0.5, w.w - 1, w.h - 1);
     if (w.phase === 'live') {                                    // dark-gray loading ring: full -> empty
-      const frac = Math.max(0, Math.min(1, 1 - w.age / w.liveDur));
+      const frac = Math.max(0, Math.min(1, 1 - (w.lifeAge || 0) / w.liveDur));
       if (frac > 0) {
         const lr = Math.max(5, Math.min(S * 0.38, w.w * 0.12, w.h * 0.12));
         const pad = Math.max(4, S * 0.22);
@@ -401,5 +639,10 @@
     ctx.restore();
   }
 
-  WH.windows = { make, randSize, place, spawnWindow, updateSpawnTimer, updateAbility, abilityCooldown, spawnAbilityWindow, updateHelpful, update, canBlink, supported, draw };
+  WH.windows = {
+    make, randSize, place, spawnWindow, updateSpawnTimer,
+    upgradeCount, upgradeTarget, upgradeCooldown, spawnUpgradeWindow, updateUpgradeSpawnTimer,
+    updateAbility, abilityCooldown, spawnAbilityWindow, updateHelpful, update, canBlink,
+    supported, playerTouchesWin, draw
+  };
 })();

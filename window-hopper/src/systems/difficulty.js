@@ -12,9 +12,13 @@
   const G = WH.G;
   const { lerp } = WH.util;
 
-  // 0 -> 1 over CFG.rampSeconds; everything that scales peaks at 1.
+  // 0 -> 1 over CFG.levelRamp as the player gains levels from kills. The
+  // fraction toward the next level contributes continuously, so every kill
+  // nudges difficulty rather than waiting for a level-up.
   function ramp() {
-    return Math.min(1, G.t / CFG.rampSeconds);
+    const lvl = Math.max(1, G.lvl || 1);
+    const frac = G.need > 0 ? Math.max(0, Math.min(0.999999, (G.xp || 0) / G.need)) : 0;
+    return Math.max(0, Math.min(1, (lvl - 1 + frac) / CFG.levelRamp));
   }
 
   // Target maximum number of normal windows: starts high and ramps down

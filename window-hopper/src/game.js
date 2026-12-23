@@ -1,6 +1,6 @@
 /* game.js — owns reset(), the per-frame update order, mode handling (select
- * expand/shrink and death pause/spiral collapse), dev-tools pause gating,
- * canvas resize/rescaling, the main rAF loop and boot order.
+ * expand/shrink and death pause/spiral collapse, mystery picker pause),
+ * dev-tools pause gating, canvas resize/rescaling, the main rAF loop and boot order.
  * Reads: WH.G, WH.CFG, WH.dom, WH.COL, all system/entity modules.
  * Exposes: WH.game { reset, update, draw, resize, select, toSelect, deathPlace,
  * withSpiral } and starts the loop on load.
@@ -18,9 +18,12 @@
   function reset() {
     G.wins = []; G.ghosts = []; G.entities = []; G.pending = []; G.blueShots = []; G.redShots = []; G.fx = [];
     G.t = 0; G.stranded = 0; G.kills = 0; G.spawnT = 1.5; G.edgeT = 1.5; G.gunnerT = CFG.gunnerEvery; G.lastBlink = -9; G.dashBuf = 0;
+    G.upgradeSpawnT = CFG.upgrades && CFG.upgrades.firstDelay != null ? CFG.upgrades.firstDelay : 8;
     G.capHeld = false; G.deathT = 0;
-    G.lvl = 1; G.xp = 0; G.need = CFG.xpFirstLevel; G.picks = 0; G.options = []; G.shake = 0;
-    G.U = { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, slow: 0, regen: 0, momentum: 0, allyHp: 0, allyHaste: 0, necroLife: 0, allyCount: 0, allyTier: 0, atkSize: 0, n: {} };
+    if (WH.upgrades && WH.upgrades.cancelMystery) WH.upgrades.cancelMystery();
+    G.mystery = null;
+    G.lvl = 1; G.xp = 0; G.need = CFG.xpFirstLevel; G.shake = 0;
+    G.U = { fire: 1, cd: 1, speed: 1, dash: 1, life: 1, dmg: 1, dashAtk: 0, slow: 0, regen: 0, momentum: 0, allyHp: 0, allyHaste: 0, necroLife: 0, allyCount: 0, allyTier: 0, atkSize: 0, multiShot: 0, homing: 0, splash: 0, n: {} };
     const sh = WH.shifters.current();
     G.abilityT = WH.windows.abilityCooldown();                 // first window ability after one full cooldown
     if (sh.startingUpgrades) {
@@ -28,12 +31,13 @@
       for (const k of Object.keys(sh.startingUpgrades)) G.U.n[k] = sh.startingUpgrades[k];
     }
     G.dev = { open: false, hidden: false };
-    WH.xp.hideOverlay();
     if (WH.devtools) WH.devtools.render();
     WH.player.reset();                                        // reset first so placement sees full health
-    const cw = G.W / 3, ch = G.H / 3;
-    G.wins.push(WH.windows.make(G.W / 2 - cw / 2, G.H / 2 - ch / 2, cw, ch, 'live', 0, 9));
-    const lives = shuffle(Array.from({ length: CFG.startWindows - 1 }, (_, i) => 4 + i * 0.7 + rand(0, 0.5)));
+    const sz = CFG.windowSizeMult == null ? 1 : CFG.windowSizeMult;
+    const lm = CFG.windowLifeMult == null ? 1 : CFG.windowLifeMult;
+    const cw = G.W / 3 * sz, ch = G.H / 3 * sz;
+    G.wins.push(WH.windows.make(G.W / 2 - cw / 2, G.H / 2 - ch / 2, cw, ch, 'live', 0, 9 * lm));
+    const lives = shuffle(Array.from({ length: CFG.startWindows - 1 }, (_, i) => (4 + i * 0.7 + rand(0, 0.5)) * lm));
     for (let i = 0; i < CFG.startWindows - 1; i++) {
       const c = WH.windows.place(CFG.overlapMax);
       if (!c) break;
@@ -41,18 +45,22 @@
     }
   }
 
-  // Fixed order: time, window lifecycle, window refill/spawn timer, player
-  // (move, dash, aim, fire), red spawn timers, pending -> red entities, entity
-  // updates, separation, blue shots/collisions, red shots, fx.
+  // Fixed order: time, window lifecycle, window refill/spawn timers (normal,
+  // download upgrades, character ability), player movement/fire, upgrade
+  // downloads, red spawn timers, pending -> red entities, entity updates,
+  // separation, blue shots/collisions, red shots, fx.
   function update(dt) {
     G.t += dt;
     const k = WH.difficulty.ramp();
     WH.difficulty.updateCap();
     WH.windows.update(dt);
     WH.windows.updateSpawnTimer(dt, k);
+    WH.windows.updateUpgradeSpawnTimer(dt);
     WH.windows.updateAbility(dt);
     WH.player.update(dt);
     if (G.mode === 'over') return;
+    WH.upgrades.update(dt);
+    if (WH.upgrades.isPicking()) return;                     // mystery picker freezes the rest of the frame
     WH.spawner.update(dt, k);
     for (const e of G.entities) {
       WH.entity.updateEntity(e, dt);
@@ -110,8 +118,10 @@
     if (G.deathT >= CFG.deathPause + CFG.deathCollapse) toSelect(true);
   }
 
-  // Draw order: windows (non-tele then tele), pending outlines, ghosts, beams,
-  // entities, red shots, blue shots, player, additive particles/flashes.
+  // Draw order: ordinary windows (non-tele then tele, including consumed
+  // upgrade remnants), then live/telegraphing upgrade windows on top,
+  // pending outlines, ghosts, beams, entities, red shots, blue shots, player,
+  // additive particles/flashes.
   function draw() {
     ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, G.W, G.H);
     if (G.mode === 'select') return;                                 // selection screen is a DOM gray window over black
@@ -120,14 +130,17 @@
     if (G.mode !== 'over') {
       ctx.translate((Math.random() - 0.5) * 2 * amp, (Math.random() - 0.5) * 2 * amp);
     }
-    for (const w of G.wins) if (w.phase !== 'tele') {
-      const wx = w.x + w.w / 2, wy = w.y + w.h / 2;
-      withSpiral(wx, wy, () => WH.windows.draw(w));
-    }
-    for (const w of G.wins) if (w.phase === 'tele') {
-      const wx = w.x + w.w / 2, wy = w.y + w.h / 2;
-      withSpiral(wx, wy, () => WH.windows.draw(w));
-    }
+    const layer = (tele, upgrade) => {
+      for (const w of G.wins) {
+        if ((w.phase === 'tele') !== tele || !!w.upgrade !== upgrade) continue;
+        const wx = w.x + w.w / 2, wy = w.y + w.h / 2;
+        withSpiral(wx, wy, () => WH.windows.draw(w));
+      }
+    };
+    layer(false, false);
+    layer(true, false);
+    layer(false, true);
+    layer(true, true);
     if (!G.P) { ctx.restore(); return; }
     for (const p of G.pending) withSpiral(p.x, p.y, () => WH.entity.drawPending(p));
     WH.fx.drawGhosts();
@@ -225,7 +238,7 @@
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       tickSelect(dt);
-      if (G.mode === 'play' && !WH.devtools.isOpen()) update(dt);
+      if (G.mode === 'play' && !WH.devtools.isOpen() && !(WH.upgrades && WH.upgrades.isPicking())) update(dt);
       else if (G.mode === 'over') updateOver(dt);
       draw();
       WH.hud.update();

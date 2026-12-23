@@ -1,14 +1,14 @@
 <!doctype html>
-<!-- index.html — dev entry point: markup, responsive safe-area CSS, single dark theme token setup, HUD, XP bar, level-up overlay and ordered classic script tags. -->
+<!-- index.html — dev entry point: markup, responsive safe-area CSS, single dark theme token setup, HUD, XP bar, Shifter selection window and ordered classic script tags. -->
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Window Hopper</title>
-<meta name="claude:search" content="Top-down 2D arcade shooter prototype with roguelite level-ups. Choose a Shifter (Vanilla, Speedrunner, Necromancer, Commander, Gunner, Knight) before play. The selection screen is a gray window: choose a Shifter, select with click or 1-6, and it shrinks away over 0.5s. On death, the game freezes for 1s, all game elements individually spiral into the center in x/y while shrinking over 2s, then the selection screen expands back in over 0.7s; R also returns to selection immediately. Move a blue circle with WASD, dash with space between gray windows, and aim with the mouse. Dashes spend a stamina pool shown as a solid-blue segmented bar directly above the XP bar with thick segment dividers; the player outline is white while a full dash charge is available and dark otherwise (never gray), and Speedrunner holds two dash charges. Dashers charge only when within half of their 30%-longer dash travel, curve while steering back after a dash, decelerate rapidly to a slow recovery speed, bounce off arena walls to chase at recovery speed for the rest of recovery, then accelerate back to chase speed. Hit spill particles are 60% larger and shrink/fade to nothing. Red crawler, dasher, shooter, strafer, beamer entities and a periodic Gunner miniboss spawn from the screen edges or drop in through red windows. Each entity type can belong to either color faction (red or blue). Red entities target the nearest blue entity (player or blue unit); blue entities target the nearest red entity. Chance-based teal helpful windows roll default Heal (+2 HP, plus one fully solid white-centered, colored-outline plus particle in the healed entity's color) and Bonus XP; each Shifter's special window ability is instead created as a new teal window on its cooldown (Speedrunner Extra Dash every 5s and fully refills stamina, Gunner Haste every 6s for +35% attack speed for 3s, Commander Reinforcements every 7.5s for 2-3 blue crawlers at 75% base stats); consumed helpers revert to gray. Shifters have unique attacks and upgrades (Knight: 50% slower, 1.4-Unit AoE, 30% larger hitbox; Speedrunner: Extra Dash cooldown -15% per stack). Expanded impact is a universal player attack-size upgrade; dash reach scales with player hitbox radius for every Shifter. Damaged entities lose saturation (15% at 0 HP) and leak solid colored particles when hit. Expiring bullets emit larger, 25%-further-apart non-glowing white/blue particles. Enemy kills drop fixed per-type XP reduced 10% and scaled 1x-2x over two minutes; each level up offers six upgrades. The HUD shows the selected Shifter and the eligible enemy count against the cap (+50%), with a large HP readout at the top right.">
+<meta name="claude:search" content="Top-down 2D arcade shooter prototype with downloadable upgrade windows. Choose a Shifter (Vanilla, Speedrunner, Necromancer, Commander, Gunner, Knight) before play. The selection screen is a gray window: choose a Shifter, select with click or 1-6, and it shrinks away over 0.5s. On death, the game freezes for 1s, all game elements individually spiral into the center in x/y while shrinking over 2s, then the selection screen expands back in over 0.7s; R also returns to selection immediately. Move a blue circle with WASD, dash with space between gray windows, and aim with the mouse. Dashes spend a stamina pool shown as a solid-blue segmented bar directly above the XP bar with thick segment dividers; the player outline is white while a full dash charge is available and dark otherwise (never gray), and Speedrunner holds two dash charges. Dashers charge only when within half of their 30%-longer dash travel, curve while steering back after a dash, decelerate rapidly to a slow recovery speed, bounce off arena walls to chase at recovery speed for the rest of recovery, then accelerate back to chase speed. Hit spill particles are 60% larger and shrink/fade to nothing. Red crawler, dasher, shooter, strafer, beamer entities and a periodic Gunner miniboss spawn from the screen edges or drop in through red windows. Each entity type can belong to either color faction (red or blue). Red entities target the nearest blue entity (player or blue unit); blue entities target the nearest red entity. Chance-based teal helpful windows roll default Heal (+2 HP, plus one fully solid white-centered, colored-outline plus particle in the healed entity's color) and Bonus XP; each Shifter's special window ability is instead created as a new teal window on its cooldown (Speedrunner Extra Dash every 5s and fully refills stamina, Gunner Haste every 6s for +35% attack speed for 3s, Commander Reinforcements every 7.5s for 2-3 blue crawlers at 75% base stats); consumed helpers revert to gray. Shifters have unique attacks and upgrades (Knight: 50% slower, 1.4-Unit AoE, 30% larger hitbox; Speedrunner: Extra Dash cooldown -15% per stack). Expanded impact is a universal player attack-size upgrade; dash reach scales with player hitbox radius for every Shifter. Damaged entities lose saturation (15% at 0 HP) and leak solid colored particles when hit. Expiring bullets emit larger, 25%-further-apart non-glowing white/blue particles. Enemy kills drop fixed per-type XP reduced 10% and scaled 1x-2x over two minutes; kill/XP levels passively raise difficulty and upgrade-window rarity, cadence and capacity. Stand on gray-green UPGRADE windows to download upgrades behind a green loading bar; progress pauses when leaving. All windows are 15% smaller and live 6% longer. The HUD shows the selected Shifter and the eligible enemy count against the cap (+50%), with a large HP readout at the top right.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
 <style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <style>
-  /* Layout: full-bleed canvas, HUD top-left, XP bar and segmented stamina bar bottom-center, upgrade picker as a centered overlay. Single dark look by design. */
+  /* Layout: full-bleed canvas, HUD top-right HP panel, XP bar and segmented stamina bar bottom-center, gray-window Shifter selector. Single dark look by design. */
   :root {
     --bg: #000;
     --ink: #e9ebef;
@@ -33,6 +33,14 @@
     --help: #8fe3e6;
     --help-edge: #3f8d96;
     --help-bar: #63c4ca;
+    --upg: #789687;
+    --upg-edge: #365445;
+    --upg-bar: #abc6b6;
+    --upg-track: #1d392b;
+    --upg-load: #70e096;
+    --upg-ink: #f5fff8;
+    --upg-accent: #8dff9f;
+    --upg-alt: #b784ff;
     --display: 'Space Grotesk', system-ui, sans-serif;
     --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
     color-scheme: dark;
@@ -100,21 +108,12 @@
     transition: width .15s ease-out;
   }
 
-  .levelup {
-    position: absolute; inset: 0;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
-    padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
-    background: rgba(0, 0, 0, .74); cursor: default;
-  }
-  .lv-title { font: 700 28px var(--display); color: var(--gold); letter-spacing: .06em; text-transform: uppercase; }
-  .lv-cards { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; max-width: 660px; }
   .card {
     width: 200px; min-width: 0; text-align: left; padding: 14px;
     background: #0c0a04; border: 1px solid #5b4712; border-radius: 8px;
     color: var(--ink); font: inherit; cursor: pointer;
   }
   @media (max-width: 520px) {
-    .lv-cards { gap: 10px; }
     .card { width: 148px; padding: 10px; }
   }
   .card:hover, .card:focus-visible { border-color: var(--gold); box-shadow: 0 0 18px rgba(245, 184, 46, .25); outline: none; }
@@ -122,7 +121,6 @@
   .card .nm { font: 700 17px var(--display); margin: 6px 0 4px; }
   .card .ds { font: 12px var(--mono); color: var(--dim); }
   .card .ow { font: 11px var(--mono); color: var(--gold); margin-top: 8px; }
-  .lv-sub { font: 12px var(--mono); color: var(--dim); }
 
   .select {
     position: absolute; inset: 0;
@@ -170,6 +168,63 @@
     .select { align-items: flex-start; }
     .select-win { max-height: 100%; }
     .shifter-card { width: 100%; max-width: 420px; }
+  }
+
+  .mystery {
+    position: absolute; inset: 0; z-index: 6;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: clamp(18px, 4vh, 38px);
+    padding: 24px max(16px, env(safe-area-inset-right, 0px)) 28px max(16px, env(safe-area-inset-left, 0px));
+    background: radial-gradient(circle at 50% 42%, rgba(32, 22, 52, .94), rgba(0, 0, 0, .96) 68%);
+    cursor: default; overflow: auto; outline: none;
+  }
+  .mystery-head { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+  .mystery-kicker {
+    display: inline-flex; align-items: center; gap: 8px;
+    font: 700 11px var(--mono); letter-spacing: .22em; text-transform: uppercase; color: var(--upg-alt);
+  }
+  .mystery-kicker::before, .mystery-kicker::after {
+    content: ''; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--upg-alt); box-shadow: 0 0 10px rgba(183, 132, 255, .8);
+  }
+  .mystery-head h2 { margin: 0; font: 700 clamp(24px, 4vw, 40px)/1.05 var(--display); letter-spacing: .03em; color: #fff; }
+  .mystery-head p { margin: 0; font: 12px var(--mono); color: var(--dim); }
+  .mystery-cards {
+    display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch;
+    gap: clamp(14px, 2.4vw, 26px); width: 100%; max-width: 1000px;
+  }
+  .mystery-card {
+    position: relative; box-sizing: border-box; flex: 0 1 auto;
+    width: clamp(196px, 27vw, 280px); min-height: clamp(252px, 44vh, 350px);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    padding: 32px 20px 22px; border: 2px solid rgba(255, 255, 255, .82); border-radius: 22px;
+    background: linear-gradient(180deg, rgba(15, 16, 18, .96), rgba(4, 5, 6, .98));
+    color: var(--ink); font: inherit; cursor: pointer;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(0, 0, 0, .7);
+    transition: transform .14s ease, border-color .14s ease, box-shadow .14s ease;
+  }
+  .mystery-card:hover, .mystery-card:focus-visible {
+    border-color: #fff; outline: none; transform: translateY(-5px);
+    box-shadow: 0 22px 54px rgba(0, 0, 0, .7), 0 0 28px rgba(183, 132, 255, .28), inset 0 0 0 1px rgba(0, 0, 0, .7);
+  }
+  .mystery-key {
+    position: absolute; top: 12px; left: 12px; width: 24px; height: 24px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    border: 1px solid rgba(183, 132, 255, .75); color: var(--upg-alt);
+    font: 700 11px var(--mono);
+  }
+  .mystery-icon { width: clamp(76px, 9vw, 108px); height: clamp(76px, 9vw, 108px); display: block; flex: 0 0 auto; }
+  .mystery-name { font: 700 clamp(18px, 2.1vw, 26px)/1.08 var(--display); letter-spacing: .01em; text-align: center; color: #fff; }
+  .mystery-desc { max-width: 220px; font: 12px/1.45 var(--mono); color: var(--dim); text-align: center; }
+  .mystery-tier {
+    margin-top: 2px; display: inline-flex; align-items: center; gap: 7px;
+    font: 700 10px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--upg-alt);
+  }
+  .mystery-tier i { width: 6px; height: 6px; border-radius: 50%; background: var(--upg-alt); box-shadow: 0 0 8px rgba(183, 132, 255, .75); }
+  @media (max-width: 640px) {
+    .mystery { justify-content: flex-start; }
+    .mystery-card { width: min(360px, 100%); min-height: 0; padding: 24px 18px 20px; }
+    .mystery-icon { width: 72px; height: 72px; }
   }
 
   .devtools {
@@ -247,11 +302,6 @@
     <div class="stamina-track" id="staminaBar" aria-label="Stamina"><div class="stamina-fill" id="staminaFill"></div><div class="stamina-segs" id="staminaSegs"></div></div>
     <div class="xp-track"><div class="xp-fill" id="xpFill"></div></div>
   </div>
-  <div class="levelup" id="lv" hidden>
-    <div class="lv-title">Level up</div>
-    <div class="lv-cards" id="lvCards"></div>
-    <div class="lv-sub">Click a card or press 1 - 6</div>
-  </div>
   <div class="select" id="select">
     <div class="select-win">
       <div class="select-bar">
@@ -263,6 +313,14 @@
         <div class="select-sub">Click a Shifter or press 1 - 6 · R returns here anytime</div>
       </div>
     </div>
+  </div>
+  <div class="mystery" id="mystery" tabindex="-1" hidden>
+    <div class="mystery-head">
+      <span class="mystery-kicker">Mystery window</span>
+      <h2>Choose an upgrade</h2>
+      <p>Click a card or press 1 - 3</p>
+    </div>
+    <div class="mystery-cards" id="mysteryCards"></div>
   </div>
   <div class="devtools" id="devtools" hidden>
     <div class="dev-win">
@@ -292,6 +350,7 @@
 <script src="src/shifters.js"></script>
 <script src="src/input.js"></script>
 <script src="src/player.js"></script>
+<script src="src/systems/upgrades.js"></script>
 <script src="src/projectiles.js"></script>
 <script src="src/map/windows.js"></script>
 <script src="src/entities/entity.js"></script>

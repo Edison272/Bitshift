@@ -48,6 +48,15 @@
     return 1 + CFG.attackSizeStep * ((G.U && G.U.atkSize) || 0);
   }
 
+  // Turn rate in rad/s for player projectiles: Necromancer's baseline homing
+  // plus universal Homing rounds stacks.
+  function shotHomingTurn() {
+    const sh = WH.shifters.current();
+    let turn = sh.homing ? CFG.shifters.necroHomeTurn : 0;
+    if (G.U.homing > 0) turn += CFG.upgrades.homingTurnStep * G.U.homing;
+    return turn;
+  }
+
   // Knight pulse radius in pixels: base Units radius scaled by attack size.
   function knightRadius() {
     return CFG.shifters.knightAoeRadius * WH.util.unit() * attackSizeMult();
@@ -200,27 +209,39 @@
       } else {
         const spreadDeg = sh.id === 'necromancer' ? CFG.shifters.necroSpreadDeg : CFG.spreadDeg;
         const spread = spreadDeg * Math.PI / 180;
-        const a = P.ang + (Math.random() - 0.5) * spread;
+        const baseA = P.ang + (Math.random() - 0.5) * spread;
         let heavy = false;
         if (sh.id === 'gunner') {
           P.shotN = (P.shotN || 0) + 1;
           heavy = P.shotN % CFG.shifters.gunnerHeavyEvery === 0;
         }
-        WH.projectiles.spawnPlayerShot(P.x, P.y, Math.cos(a), Math.sin(a), a, {
-          scale: (heavy ? 1.6 : 1) * attackSizeMult(),
-          homing: !!sh.homing,
-          heavy,
-          life: sh.id === 'necromancer' ? CFG.shifters.necroShotLife : null
-        });
+        const extra = Math.max(0, (G.U.multiShot || 0) | 0);
+        const fanStep = CFG.upgrades.multishotSpreadDeg * Math.PI / 180;
+        const turnRate = shotHomingTurn();
+        for (let i = 0; i <= extra; i++) {
+          const fan = extra > 0 ? (i - extra / 2) * fanStep : 0;
+          const a = baseA + fan;
+          const isHeavy = heavy && i === 0;
+          WH.projectiles.spawnPlayerShot(P.x, P.y, Math.cos(a), Math.sin(a), a, {
+            scale: (isHeavy ? 1.6 : 1) * attackSizeMult(),
+            homing: !!sh.homing || turnRate > 0,
+            turnRate,
+            heavy: isHeavy,
+            life: sh.id === 'necromancer' ? CFG.shifters.necroShotLife : null
+          });
+        }
       }
     }
 
-    // regeneration: heal 1 HP on a timer; extra stacks shorten the interval
+    // regeneration: heal 2 HP on a timer; extra stacks shorten the interval
     if (G.U.regen > 0) {
       P.regenT -= dt;
       if (P.regenT <= 0) {
         P.regenT = regenInterval();
-        if (P.hp < P.maxHp) { P.hp++; WH.fx.plusBurst(P.x, P.y, COL.arrow); }
+        if (P.hp < P.maxHp) {
+          P.hp = Math.min(P.maxHp, P.hp + (CFG.regenHeal || 2));
+          WH.fx.plusBurst(P.x, P.y, COL.arrow);
+        }
       }
     }
 
@@ -391,5 +412,5 @@
     drawPointer(P.x, P.y, P.ang, pr);
   }
 
-  WH.player = { reset, update, hurt, knockback, draw, dashDistance, dashReach, regenInterval, knightRadius, sizeMult, radius, attackSizeMult, staminaFraction, staminaRechargeTime, outlineColor };
+  WH.player = { reset, update, hurt, knockback, draw, dashDistance, dashReach, regenInterval, knightRadius, sizeMult, radius, attackSizeMult, shotHomingTurn, staminaFraction, staminaRechargeTime, outlineColor };
 })();

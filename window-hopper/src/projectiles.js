@@ -23,7 +23,8 @@
     G.blueShots.push({
       x: x + cx * S * 0.6, y: y + cy * S * 0.6,
       vx: cx * CFG.shotSpeed * S, vy: cy * CFG.shotSpeed * S, a,
-      scale, homing: !!o.homing, heavy: !!o.heavy, playerShot: true,
+      scale, homing: !!o.homing, turnRate: o.turnRate == null ? null : o.turnRate,
+      heavy: !!o.heavy, playerShot: true,
       life: o.life == null ? null : o.life
     });
   }
@@ -111,9 +112,36 @@
     WH.fx.explode(b.x, b.y, 24, 14, COL.arrow);
   }
 
-  // Move blue shots, cull (incl. Necromancer 0.75s lifetime), apply Necromancer
-  // homing, hit red entities (per-shot dmg or U.dmg, 0.07 s white flash),
-  // detonate Gunner heavy shots, kill and clear dead.
+  // Splash rounds: a player projectile impact bursts for an AoE scaled by
+  // stacks and universal attack size. The primary target takes normal damage;
+  // splash damages every other red entity in range once.
+  function splashRadius(stacks) {
+    const U = CFG.upgrades;
+    return (U.splashRadiusUnits + U.splashRadiusStep * Math.max(0, stacks - 1)) *
+      WH.util.unit() * WH.player.attackSizeMult();
+  }
+
+  function splashShot(b, primary, baseDmg) {
+    const stacks = G.U.splash || 0;
+    if (stacks <= 0 || !b.playerShot) return;
+    const U = CFG.upgrades;
+    const R = splashRadius(stacks);
+    const frac = Math.min(U.splashDmgMax, U.splashDmgFrac + U.splashDmgStep * (stacks - 1));
+    const dmg = baseDmg * frac;
+    WH.fx.ring(b.x, b.y, R, COL.accent);
+    WH.fx.explode(b.x, b.y, 8, 7, COL.accent);
+    for (const e of G.entities) {
+      if (e === primary || e.blue || e.hp <= 0) continue;
+      if (Math.hypot(e.x - b.x, e.y - b.y) > R + e.r) continue;
+      WH.entity.hurtRed(e, dmg);
+      if (e.hp > 0 && G.U.slow > 0) e.slowT = CFG.slowTime;
+    }
+  }
+
+  // Move blue shots, cull (incl. Necromancer 0.75s lifetime), apply homing
+  // (Necromancer baseline + universal Homing rounds), hit red entities
+  // (per-shot dmg or U.dmg, 0.07 s white flash), apply Splash rounds and
+  // Gunner heavy detonations, kill and clear dead.
   function updateBlueShots(dt) {
     const S = G.S;
     for (const b of G.blueShots) {
@@ -138,7 +166,7 @@
           let a = Math.atan2(b.vy, b.vx);
           const ta = Math.atan2(best.y - b.y, best.x - b.x);
           const da = WH.util.wrap(ta - a);
-          const maxTurn = CFG.shifters.necroHomeTurn * dt;
+          const maxTurn = (b.turnRate == null ? CFG.shifters.necroHomeTurn : b.turnRate) * dt;
           a += Math.max(-maxTurn, Math.min(maxTurn, da));
           b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp; b.a = a;
         }
@@ -164,9 +192,11 @@
       for (const e of G.entities) {
         if (e.blue || e.hp <= 0) continue;
         if (Math.hypot(b.x - e.x, b.y - e.y) < e.r + S * 0.2 * (b.scale || 1)) {
-          e.hp -= (b.dmg || G.U.dmg || 1); e.hit = 0.07; b.dead = true;
+          const dmg = b.dmg || G.U.dmg || 1;
+          e.hp -= dmg; e.hit = 0.07; b.dead = true;
           if (G.U.slow > 0 && !b.blueShot) e.slowT = CFG.slowTime;
           WH.fx.spill(b.x, b.y, WH.entity.pal(e).body, 3);
+          splashShot(b, e, dmg);
           if (e.hp <= 0) WH.entity.killEntity(e);
           break;
         }
@@ -237,6 +267,6 @@
 
   WH.projectiles = {
     spawnPlayerShot, spawnRedShot, spawnRedShotAt, spawnStraferShot, spawnBlueShot, spawnGunnerShot,
-    updateBlueShots, updateRedShots, drawRedShot, drawBlueShot, detonateHeavyShot
+    updateBlueShots, updateRedShots, drawRedShot, drawBlueShot, detonateHeavyShot, splashRadius, splashShot
   };
 })();

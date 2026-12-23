@@ -25,14 +25,14 @@
       desc: 'Move faster and keep dashing with the Extra Dash window ability.',
       hpMod: S.speedrunnerHpMod, speedMult: S.speedrunnerSpeedMult, dashCount: 2,
       helpers: ['heal', 'bonusXp'], ability: 'extraDash',
-      traits: ['25% faster movement', '-1 starting health', 'Starts with 2 dash charges', 'Window ability: Extra Dash every ' + CD.extraDash + 's (fully refills stamina)', 'Unique upgrade: Extra Dash cooldown -15% per stack']
+      traits: ['25% faster movement', '-1 starting health', 'Starts with 2 dash charges', 'Window ability: Extra Dash every ' + CD.extraDash + 's (fully refills stamina)', 'Unique upgrade: Extra Dash cooldown -30% per stack']
     },
     necromancer: {
       id: 'necromancer', name: 'Necromancer', tagline: 'Death is a promotion',
       desc: 'Shots slightly home in; defeated enemies rise as decaying blue allies.',
       fireRateMult: S.necroFireRateMult,
       helpers: ['heal', 'bonusXp'], homing: true,
-      traits: ['Fires slower; bullets have a tight 5° spread, slight homing, and 0.75s lifetime', 'Kills convert defeated enemies into decaying blue allies', 'Unique upgrades: ally health, ally haste (speed + damage), ally lifetime (+0.3s)']
+      traits: ['Fires slower; bullets have a tight 5° spread, slight homing, and 0.75s lifetime', 'Kills convert defeated enemies into decaying blue allies', 'Unique upgrades: ally health, ally haste (speed + damage), ally lifetime (+0.6s)']
     },
     commander: {
       id: 'commander', name: 'Commander', tagline: 'Lead from the front',

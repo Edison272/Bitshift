@@ -8,11 +8,13 @@
 
   // ---- Tuning knobs (all the design numbers live here) ----
   // Distances and speeds are in arrow-lengths (S) and arrow-lengths per second.
-  // "ramp" goes 0 -> 1 over rampSeconds, and everything that scales hits full intensity at 1.
+  // "ramp" goes 0 -> 1 as level progress reaches levelRamp, and everything that scales hits full intensity at 1.
   const CFG = {
-    rampSeconds: 300,
+    levelRamp: 20,                                             // level progress needed for 0 -> 1 difficulty (kills, not time)
     // windows
     startWindows: 12, startTarget: 13, endTarget: 7,          // normal window cap wobbles 6-8 at full ramp (red windows are extra)
+    windowSizeMult: 0.85,                                     // all windows are 15% smaller for positioning pressure
+    windowLifeMult: 1.06,                                     // all window lifetimes +6%
     teleStart: 1.8, teleEnd: 1.0,
     liveStart: [5, 8], liveEnd: [2.2, 3.5],
     blink: 1.3, blinkEnd: 0.9, blinkHz: 7,
@@ -31,6 +33,18 @@
     // instead of being rolled randomly (default Heal/Bonus XP windows stay random)
     abilityCooldowns: { extraDash: 5, haste: 6, reinforce: 7.5 }, // all ability cooldowns halved
     abilityWindowLife: 10,                                    // seconds an ability window stays on the map
+    // downloadable upgrade windows (extra type, own cap, drawn above everything)
+    upgrades: {
+      minorTime: [1, 1.5], majorTime: [2.5, 4],               // base download band by tier (50% faster than original)
+      stackTimeMult: 1.2, stackTimeCap: 3,                     // each owned stack makes the next download longer
+      lifeFactor: 0.75,                                        // upgrade lifetime = gray life + download time * 0.75 (+6% with all windows)
+      capStart: 1, capEnd: 3, capLevel: 6,                      // concurrent upgrade windows scale with player level: 1 -> 2 (L4) -> 3 (L6)
+      firstDelay: 6.4, cooldownStart: 12.8, cooldownEnd: 7.2,  // independent spawn timer (25% faster cadence)
+      minorWeight: [1.0, 0.55], majorWeight: [0.2, 1.4],       // rarity weighting across level progress
+      mysteryChance: 0.25, mysteryChoices: 3, mysteryTime: [1.5, 2.5], // 25% of upgrade windows offer a 3-card choice after download
+      multishotSpreadDeg: 9, homingTurnStep: 1.0,              // universal shot upgrades (doubled strength)
+      splashRadiusUnits: 1.4, splashRadiusStep: 0.5, splashDmgFrac: 1.0, splashDmgStep: 0.2, splashDmgMax: 1.6
+    },
     shieldRadiusMult: 4,                                       // shield ring radius vs player radius; also shield-break knockback distance (legacy)
     hasteSpeedMult: 1.35, hasteDuration: 3,                   // +35% attack speed for 3s after entering a Gunner Haste window
     freezeDuration: 3,                                         // legacy freeze duration
@@ -42,16 +56,16 @@
     shifters: {
       vanillaHpBonus: 1, vanillaXpMult: 1.1,
       speedrunnerSpeedMult: 1.25, speedrunnerHpMod: -1,
-      speedrunnerAbilityCdStep: 0.15,                          // -15% Extra Dash window cooldown per Momentum windows stack
+      speedrunnerAbilityCdStep: 0.3,                           // -30% Extra Dash window cooldown per Momentum windows stack
       necroFireRateMult: 0.75,                                 // Necromancer additional -25% attack speed
       necroHomeTurn: 1.0,                                      // radians/sec homing turn rate (reduced 50%)
       necroSpreadDeg: 5, necroShotLife: 0.75,                  // Necromancer bullet spread / lifetime (seconds)
-      necroLife: 8, necroLifeStep: 0.3,                        // raised-ally base lifetime + 0.3s per upgrade stack
+      necroLife: 8, necroLifeStep: 0.6,                        // raised-ally base lifetime + 0.6s per upgrade stack
       necroAllyBaseHpMult: 0.75,                             // raised allies start at 0.75x base max HP
-      necroAllyHpStep: 0.25, necroAllyHasteStep: 0.15,         // per-stack health and speed/damage multipliers for raised allies
+      necroAllyHpStep: 0.5, necroAllyHasteStep: 0.3,           // per-stack health and speed/damage multipliers for raised allies
       commanderFireSlowMult: 1.5,                              // attacks 50% slower (no bullet-size buff)
       commanderAuraRadius: 4, commanderAuraHeal: 1 / 3,        // proximity aura radius (Units), heals ~1 HP / 3s
-      commanderCountStep: 1,                                   // +1 reinforcement per count upgrade
+      commanderCountStep: 2,                                   // +2 reinforcements per count upgrade
       gunnerFireRateMult: 0.9,                                 // Gunner additional -10% attack speed
       gunnerHeavyEvery: 5, gunnerHeavyDmgMult: 2.5, gunnerHeavyRadius: 2, gunnerHeavyKnockback: 1.5, // AoE radius/knockback in Units
       knightHpBonus: 2, knightFireRateMult: 0.5,               // Knight attacks 50% slower
@@ -73,18 +87,17 @@
     dashCharges: 1,                                            // default stamina segments; Speedrunner starts with 2
     dashRangeFrac: 0.6,                                        // dash strike/knockback reach = 0.6x current dash distance once dashAtk is owned
     dashLegacyMult: 0.4 / (0.34 * 1.5),                        // short dash reach without dashAtk (x player radius, same as old 0.4S)
-    attackSizeStep: 0.25,                                      // +25% size for every player attack per Expanded impact stack
+    attackSizeStep: 0.5,                                       // +50% size for every player attack per Expanded impact stack
     playerKbRate: 12,                                          // fraction per second of queued player knockback applied
     pGhost: 0.6, tGhost: 1.0, ghostLife: 0.35,                // afterimage spacing (arrow-lengths) and fade time
     hp: 3, invuln: 1.2,                                        // all starting HP reduced by 2 from old base 5
     fireEvery: 0.28 / 0.75, shotSpeed: 30,                     // all base attack speed reduced 25% (interval /0.75)
     spreadDeg: 20, spreadArcFrac: 0.2,                        // default 20 degree bullet spread; arc = 20% of a semicircle
-    regenEvery: 8, regenStep: 0.8, regenMin: 2.5,             // regen heal interval; each extra stack shortens it
+    regenEvery: 8, regenStep: 0.8, regenMin: 2.5, regenHeal: 2, // regen heals 2 HP per tick; each extra stack shortens interval
     // xp: fixed per-type XP drops reduced 10% overall, then scaled 1x -> 2x over xpScaleSeconds (2 minutes)
     xpDrop: { crawler: 1, dasher: 2, shooter: 2, strafer: 3, beamer: 4, gunner: 15 },
     xpDropMult: 0.9,                                          // all red-entity XP drops reduced by 10%
     xpScaleSeconds: 120, xpFirstLevel: 3, xpPerLevel: 2,
-    upgradeChoices: 6,                                        // cards offered per level-up
     // entities (shared by both factions)
     entityScale: 0.56,                                         // entity radius vs arrow length
     spawnCooldown: 1, spawnSlow: 0.4,
@@ -92,8 +105,8 @@
     edgeStart: 3.5, edgeEnd: 1.1, edgeTele: 1.1,
     speedGain: 0.35, shootGain: 0.4, hpGain: 0.6,             // extra intensity at full ramp
     redShotR: 0.28 * 0.7, redShotHitR: 0.35,                  // red shooter/strafer bullets are 30% smaller
-    slowTime: 2.5, slowBase: 0.3, slowPerStack: 0.15, slowMax: 0.7, // bullet slow effect
-    dashDmg: 1, dashKbSpeed: 18, dashKbDecay: 10,             // dash attack damage / knockback impulse
+    slowTime: 2.5, slowBase: 0.6, slowPerStack: 0.3, slowMax: 0.9, // doubled bullet slow effect
+    dashDmg: 2, dashKbSpeed: 36, dashKbDecay: 10,             // doubled dash attack damage / knockback impulse
     // crawler (slow contact grunt)
     crawlerHp: 3, crawlerSpeed: 1.8,
     crawlerStride: 0.8, crawlerArmRadius: 0.34, crawlerArmOffset: 0.95, crawlerArmSwing: 0.55,
@@ -108,7 +121,7 @@
     straferCloseBurst: 4, straferCloseEvery: 1.5,               // inside strafe range: 4 bullets every 1.5s
     closeStrafeRate: 1, closeStrafeSpeed: 1.5,                // up close: faster and more frequent strafing
     // dasher
-    dasherHp: 4, dasherSpeed: 4.5, chargeTime: 0.75, dasherDashSpeed: 33.8, dasherDashTime: 0.25, // +30% total dash travel; charge when target is within half of it
+    dasherHp: 4, dasherSpeed: 4.5, chargeTime: 0.75, dasherDashSpeed: 33.8, dasherDashTime: 0.45, // total dash travel 15.21 S; charge when target is within half of it
     dasherTurnMin: 1.1, dasherTurnMax: 1.6,                   // post-dash steering/turn-back duration (seconds)
     dasherRecoverSpeedMult: 0.6,                              // post-dash recover end speed vs. normal chase speed
     dasherDecelRateMult: 1.6,                                 // post-dash deceleration rate (+60%)

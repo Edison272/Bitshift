@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /* sim.js — headless smoke test: stubs document/window/rAF/canvas 2D context,
  * loads the built single-file game once, and drives 60 x 400 frames (24,000
- * total) with random pointer moves, WASD/Space presses, periodic R returns to
- * selection and random 1-6 level-up picks.
+ * total) with random pointer moves, WASD/Space presses and periodic R returns
+ * to selection; upgrades are downloaded through upgrade windows.
  * Usage: node test/sim.js [path/to/window-hopper.html]
  */
 'use strict';
@@ -46,17 +46,20 @@ const COLORS = {
   '--tele': '#9aa0a9', '--flash': '#ffffff', '--arrow': '#2f7bff', '--arrow-slow': '#5a6c93',
   '--red': '#ff3b44', '--red-edge': '#8f1820', '--win-load': '#43474f',
   '--help': '#8fe3e6', '--help-edge': '#3f8d96', '--help-bar': '#63c4ca',
-  '--accent': '#6aa0ff', '--dark-blue': '#0b2458', '--heal': '#6dffa8'
+  '--accent': '#6aa0ff', '--dark-blue': '#0b2458', '--heal': '#6dffa8',
+  '--upg': '#789687', '--upg-edge': '#365445', '--upg-bar': '#abc6b6', '--upg-track': '#1d392b',
+  '--upg-load': '#70e096', '--upg-ink': '#f5fff8', '--upg-accent': '#8dff9f', '--upg-alt': '#b784ff'
 };
 
 function makeCtx() {
-  const state = { globalAlpha: 1, lineWidth: 1, shadowBlur: 0, fillStyle: '', strokeStyle: '', lastArcR: 0, lastArcAlpha: 1 };
+  const state = { globalAlpha: 1, lineWidth: 1, shadowBlur: 0, fillStyle: '', strokeStyle: '', lastArcR: 0, lastArcAlpha: 1, lastText: '', texts: [] };
   return new Proxy(state, {
     get(t, prop) {
       if (prop === 'createLinearGradient' || prop === 'createRadialGradient') {
         return () => ({ addColorStop() {} });
       }
       if (prop === 'arc') return (x, y, r) => { t.lastArcR = r; t.lastArcAlpha = t.globalAlpha; };
+      if (prop === 'fillText') return (text) => { t.lastText = String(text); t.texts.push(String(text)); };
       if (prop in t) return t[prop];
       return function () {};
     },
@@ -85,10 +88,9 @@ function createSim() {
   const els = {
     c: canvas, stage,
     hTime: makeEl(), hHp: makeEl(), hKills: makeEl(), hWin: makeEl(), hCap: makeEl(), hStr: makeEl(), hShifter: makeEl(),
-    hint: makeEl(), xpLab: makeEl(), xpFill: makeEl(), lv: makeEl(), lvCards: makeEl(),
+    hint: makeEl(), xpLab: makeEl(), xpFill: makeEl(),
     select: makeEl(), selectCards: makeEl()
   };
-  els.lv.hidden = true;
 
   const doc = {
     documentElement: {},
@@ -143,9 +145,9 @@ function createSim() {
 }
 
 const stats = {
-  frames: 0, modes: {}, restarts: 0, rToSelect: 0, picks: 0,
+  frames: 0, modes: {}, restarts: 0, rToSelect: 0,
   levelUps: 0, maxLvl: 1, totalKills: 0, maxKills: 0, maxEntities: 0,
-  upgradesOwned: 0, maxOptions: 0, beamerSpawned: 0, beamerAimFrames: 0, beamerFireFrames: 0, beamerRecoverFrames: 0,
+  upgradesOwned: 0, upgradeWinsSeen: 0, upgradesCompleted: 0, mysteryWinsSeen: 0, mysteryPicked: 0, beamerSpawned: 0, beamerAimFrames: 0, beamerFireFrames: 0, beamerRecoverFrames: 0,
   straferSpawned: 0, shooterSpawned: 0, crawlerSpawned: 0,
   gunnerSpawned: 0, gunnerAimFrames: 0, gunnerFireFrames: 0, gunnerOvalFrames: 0,
   helpfulSpawned: 0, helpfulUsed: 0, helpfulTypes: {},
@@ -163,9 +165,8 @@ try {
   const held = new Set();
   const releases = [];
   const seenBeamer = new WeakSet(), seenStrafer = new WeakSet(), seenShooter = new WeakSet(), seenCrawler = new WeakSet(), seenGunner = new WeakSet();
-  const seenHelp = new WeakSet(), seenHelpUsed = new WeakSet();
+  const seenHelp = new WeakSet(), seenHelpUsed = new WeakSet(), seenUpgWin = new WeakSet(), seenUpgDone = new WeakSet(), seenMystery = new WeakSet();
   let nextRestart = 700 + Math.floor(rng() * 500);
-  let pendingPickWait = false, pickDelay = 0, pickCode = null;
   let lastLvl = G.lvl, lastKills = G.kills;
   let resized = 0, blurred = 0;
 
@@ -224,23 +225,6 @@ try {
       }
       if (rng() < 0.025) { sim.keyDown('Space'); releases.push({ frame: 0, code: 'Space' }); }
 
-      // Random 1-6 pick while the level-up overlay is open.
-      if (G.mode === 'levelup') {
-        if (G.options.length > stats.maxOptions) stats.maxOptions = G.options.length;
-        if (!pendingPickWait) {
-          pendingPickWait = true; pickDelay = 1 + Math.floor(rng() * 3);
-          pickCode = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'][Math.floor(rng() * 6)];
-        }
-        pickDelay--;
-        if (pickDelay <= 0) {
-          sim.keyDown(pickCode); sim.keyUp(pickCode);
-          stats.picks++;
-          pendingPickWait = false;
-        }
-      } else {
-        pendingPickWait = false;
-      }
-
       // Periodic R immediately returns to the selection screen.
       if (frameIndex >= nextRestart) {
         sim.keyDown('KeyR'); sim.keyUp('KeyR');
@@ -249,7 +233,13 @@ try {
         nextRestart = frameIndex + 900 + Math.floor(rng() * 1200);
         for (const k of Array.from(held)) { sim.keyUp(k); held.delete(k); }
         releases.length = 0;
-        pendingPickWait = false;
+      }
+
+      // Mystery picker pauses gameplay until one of its 3 cards is chosen.
+      if (sim.win.WH.upgrades.isPicking()) {
+        const pickIdx = Math.floor(rng() * 3);
+        sim.keyDown('Digit' + (pickIdx + 1)); sim.keyUp('Digit' + (pickIdx + 1));
+        stats.mysteryPicked++;
       }
 
       sim.advance(1000 / 60);
@@ -274,7 +264,12 @@ try {
       if (G.P && G.P.haste) stats.hasteFrames++;
       for (const w of G.wins) {
         if (w.help && !seenHelp.has(w)) { seenHelp.add(w); stats.helpfulSpawned++; stats.helpfulTypes[w.help] = (stats.helpfulTypes[w.help] || 0) + 1; }
-        if (w.used && !seenHelpUsed.has(w)) { seenHelpUsed.add(w); stats.helpfulUsed++; }
+        if (w.used && !w.upgradeOrigin && !seenHelpUsed.has(w)) { seenHelpUsed.add(w); stats.helpfulUsed++; }
+        if (w.upgrade && !seenUpgWin.has(w)) { seenUpgWin.add(w); stats.upgradeWinsSeen++; }
+        if (w.upgrade && w.upgrade.mystery && !seenMystery.has(w)) { seenMystery.add(w); stats.mysteryWinsSeen++; }
+        if (w.upgradeOrigin && w.used && !w.upgrade && !seenUpgDone.has(w)) {
+          seenUpgDone.add(w); stats.upgradesCompleted++;
+        }
       }
       for (const e of G.entities) {
         if (e.freezeT > 0) stats.frozenFrames++;
@@ -309,8 +304,9 @@ console.log('sim.js: OK on ' + target);
 console.log('  frames driven: ' + stats.frames + ' (60 x 400)');
 console.log('  modes visited: ' + Object.keys(stats.modes).sort().join(', '));
 console.log('  R returns to select: ' + stats.rToSelect + '/' + stats.restarts + ', level ups: ' + stats.levelUps +
-  ', max level: ' + stats.maxLvl + ', 1-6 picks: ' + stats.picks +
-  ', max level-up options: ' + stats.maxOptions + ', max owned upgrades: ' + stats.upgradesOwned);
+  ', max level: ' + stats.maxLvl + ', upgrade windows: ' + stats.upgradeWinsSeen +
+  ' (mystery: ' + stats.mysteryWinsSeen + ', picked: ' + stats.mysteryPicked + ')' +
+  ', upgrades completed: ' + stats.upgradesCompleted + ', max owned upgrades: ' + stats.upgradesOwned);
 console.log('  total kills: ' + stats.totalKills + ', max kills in a run: ' + stats.maxKills +
   ', max live entities: ' + stats.maxEntities);
 console.log('  frames with: blueShots=' + stats.blueShotFrames + ', redShots=' + stats.redShotFrames +
@@ -331,12 +327,16 @@ if (stats.restarts === 0 || stats.rToSelect !== stats.restarts) {
     stats.rToSelect + '/' + stats.restarts + ')');
   process.exit(1);
 }
-if (stats.levelUps === 0 || stats.picks === 0) {
-  console.error('sim.js: expected level-ups and random 1-6 picks to be exercised');
+if (stats.levelUps === 0) {
+  console.error('sim.js: expected level-ups to be exercised');
   process.exit(1);
 }
-if (stats.maxOptions !== 6) {
-  console.error('sim.js: expected 6 upgrade options per level-up, got ' + stats.maxOptions);
+if (stats.upgradeWinsSeen === 0) {
+  console.error('sim.js: expected upgrade windows to spawn');
+  process.exit(1);
+}
+if (stats.modes.levelup) {
+  console.error('sim.js: legacy levelup mode should never be visited');
   process.exit(1);
 }
 if (stats.helpfulSpawned === 0) {
@@ -445,11 +445,12 @@ if (stats.helpfulUsed === 0) {
   if (G.wins[0].help !== null || spawned.length < CFG.reinforceMin || spawned.length > CFG.reinforceMax ||
       spawned.some(e => !e.blue || e.type !== 'crawler') || !reinfHpOk) problems.push('reinforce');
 
-  // Commander reinforcement count upgrade adds +1 per stack.
+  // Commander reinforcement count upgrade adds +2 (doubled) per stack.
   pick('commander');
   G.U.allyCount = 2;
+  const extraReinf = CFG.shifters.commanderCountStep * 2;
   enter('reinforce');
-  if (G.entities.length < CFG.reinforceMin + 2 || G.entities.length > CFG.reinforceMax + 2) problems.push('reinforce-count');
+  if (G.entities.length < CFG.reinforceMin + extraReinf || G.entities.length > CFG.reinforceMax + extraReinf) problems.push('reinforce-count');
 
   // Commander Heal window heals blue reinforcements inside the rect at entry.
   pick('commander');
@@ -722,7 +723,7 @@ if (stats.helpfulUsed === 0) {
 
   // Speedrunner-only upgrade shortens the Extra Dash window-ability cooldown.
   fresh('speedrunner');
-  const speedUp = WH.xp.UPGRADES.find(u => u.id === 'momentum');
+  const speedUp = WH.upgrades.CATALOG.find(u => u.id === 'momentum');
   if (!speedUp || speedUp.only !== 'speedrunner') problems.push('speedrunner-dash-upgrade');
   else {
     const cd0 = WH.windows.abilityCooldown();
@@ -750,7 +751,7 @@ if (stats.helpfulUsed === 0) {
       WH.shifters.defs.speedrunner.helpers.join(',') !== 'heal,bonusXp') problems.push('ability-not-random-pool');
 
   // Merged dash upgrade: one upgrade, no dashKb; attack and knockback both scale.
-  if (WH.xp.UPGRADES.some(u => u.id === 'dashKb') || !WH.xp.UPGRADES.some(u => u.id === 'dashAtk')) problems.push('dash-merged-pool');
+  if (WH.upgrades.CATALOG.some(u => u.id === 'dashKb') || !WH.upgrades.CATALOG.some(u => u.id === 'dashAtk')) problems.push('dash-merged-pool');
   if ('dashKb' in G.U) problems.push('dashKb-state');
 
   // Vanilla/Speedrunner HP and Speedrunner 25% movement bonus.
@@ -839,7 +840,7 @@ if (stats.helpfulUsed === 0) {
   if (!(kFront.hp < 10) || kBack.hp !== 10 || !(kFront.kvx > 0) || G.redShots.length !== 0) problems.push('knight-pulse');
   // Universal Expanded impact upgrade: available to every Shifter and scales
   // bullets, Knight pulses, Gunner heavy blasts, and dash-strike reach.
-  const atkUp = WH.xp.UPGRADES.find(u => u.id === 'atkSize');
+  const atkUp = WH.upgrades.CATALOG.find(u => u.id === 'atkSize');
   if (!atkUp || atkUp.only) problems.push('attack-size-upgrade-pool');
   else {
     fresh('vanilla');
@@ -940,12 +941,13 @@ if (stats.helpfulUsed === 0) {
   const gShot = G.blueShots[G.blueShots.length - 1];
   if (!gShot || Math.abs(gShot.scale - WH.player.attackSizeMult()) > 1e-12) problems.push('atk-size-bullet-scale');
   G.blueShots.length = 0;
-  const gNear2 = WH.entity.makeEntity('crawler', gx + gR * 1.1, gy);
-  const gFar2 = WH.entity.makeEntity('crawler', gx + gR * 1.6, gy);
+  const atkMult = WH.player.attackSizeMult();
+  const gNear2 = WH.entity.makeEntity('crawler', gx + gR * atkMult - unit * 0.2, gy);
+  const gFar2 = WH.entity.makeEntity('crawler', gx + gR * atkMult + unit, gy);
   gNear2.hp = gNear2.hpMax = 20; gFar2.hp = gFar2.hpMax = 20;
   G.entities.push(gNear2, gFar2);
   WH.projectiles.detonateHeavyShot({ x: gx, y: gy });
-  if (!(gNear2.hp < 20) || gFar2.hp !== 20) problems.push('atk-size-heavy-radius');
+  if (!(gNear2.hp < 20) || gFar2.hp !== 20 || Math.abs(atkMult - 1.5) > 1e-12) problems.push('atk-size-heavy-radius');
 
   // Heavier hits applies extra damage to dash strikes too.
   fresh('vanilla');
@@ -1030,20 +1032,20 @@ if (stats.helpfulUsed === 0) {
   WH.entity.updateEntity(victim, 1);
   const expectedDrain = victim.hpMax / lifeBase;
   if (Math.abs((hpBeforeDecay - victim.hp) - expectedDrain) > 1e-6) problems.push('necro-decay');
-  const lifeUp = WH.xp.UPGRADES.find(u => u.id === 'necroLife');
-  const hasteUp = WH.xp.UPGRADES.find(u => u.id === 'allyHaste');
-  const hpUp = WH.xp.UPGRADES.find(u => u.id === 'allyHp');
+  const lifeUp = WH.upgrades.CATALOG.find(u => u.id === 'necroLife');
+  const hasteUp = WH.upgrades.CATALOG.find(u => u.id === 'allyHaste');
+  const hpUp = WH.upgrades.CATALOG.find(u => u.id === 'allyHp');
   if (!lifeUp || !hasteUp || !hpUp || lifeUp.only !== 'necromancer') problems.push('necro-upgrades');
   else {
     lifeUp.apply();
-    if (Math.abs(WH.shifters.allyLife() - (CFG.shifters.necroLife + 0.3)) > 1e-12) problems.push('necro-life-step');
+    if (Math.abs(WH.shifters.allyLife() - (CFG.shifters.necroLife + CFG.shifters.necroLifeStep)) > 1e-12) problems.push('necro-life-step');
     const hp0 = victim.hpMax, sp0 = victim.speedMult, dm0 = victim.dmgMult;
     hpUp.apply(); hasteUp.apply();
     if (!(victim.hpMax > hp0) || !(victim.speedMult > sp0) || !(victim.dmgMult > dm0)) problems.push('necro-ally-upgrades');
   }
-  if (!WH.xp.UPGRADES.some(u => u.id === 'allyCount' && u.only === 'commander') ||
-      !WH.xp.UPGRADES.some(u => u.id === 'allyTier' && u.only === 'commander')) problems.push('commander-upgrades');
-  if (!WH.xp.UPGRADES.some(u => u.id === 'atkSize' && !u.only)) problems.push('universal-upgrade-pool');
+  if (!WH.upgrades.CATALOG.some(u => u.id === 'allyCount' && u.only === 'commander') ||
+      !WH.upgrades.CATALOG.some(u => u.id === 'allyTier' && u.only === 'commander')) problems.push('commander-upgrades');
+  if (!WH.upgrades.CATALOG.some(u => u.id === 'atkSize' && !u.only)) problems.push('universal-upgrade-pool');
 
   // Health saturation: full HP keeps full faction colour, 0 HP desaturates
   // body + outline to 15%; glow stays vivid for danger readability.
@@ -1245,9 +1247,9 @@ if (stats.helpfulUsed === 0) {
   G.mode = 'play'; G.wins.length = 0; G.entities.length = 0; G.pending.length = 0;
   G.blueShots.length = 0; G.redShots.length = 0; G.fx.length = 0; G.t = 0;
   if (WH.difficulty.redCap() !== 8) problems.push('cap-start');
-  G.t = CFG.rampSeconds;
+  G.lvl = CFG.levelRamp + 1; G.xp = 0;
   if (WH.difficulty.redCap() !== 30) problems.push('cap-end');
-  G.t = 0;
+  G.lvl = 1; G.xp = 0; G.need = CFG.xpFirstLevel;
   const red = WH.entity.makeEntity('crawler', 200, 100);
   const blue = WH.entity.makeEntity('crawler', 300, 100, true);
   red.age = 2; blue.age = 2;
@@ -1505,4 +1507,598 @@ if (isGunnerVariant && (stats.gunnerSpawned === 0 || stats.gunnerAimFrames === 0
     process.exit(1);
   }
   console.log('  dev-tools toggle / pause / hide / summon / clear check: OK');
+}
+
+// Deterministic downloadable upgrade-window checks: catalog tiers/eligibility,
+// separate cap/cadence, global 15% size and 6% lifetime, stack-scaled download
+// time, download pausing/resuming/completion/expiry, topmost draw layer, and
+// universal multishot/homing/splash mechanics.
+{
+  const WH = sim.win.WH, G = sim.G, CFG = WH.CFG;
+  const problems = [];
+  function fresh(id) {
+    WH.game.select(id || 'vanilla');
+    G.mode = 'play'; G.wins.length = 0; G.entities.length = 0; G.pending.length = 0;
+    G.blueShots.length = 0; G.redShots.length = 0; G.fx.length = 0; G.ghosts.length = 0;
+    G.keys = {}; G.t = 0; G.P.x = 100; G.P.y = 100; G.P.inv = 0; G.P.hp = G.P.maxHp; G.P.fire = 999; G.dashBuf = 0;
+    G.mouse.x = 200; G.mouse.y = 100; G.lvl = 1; G.xp = 0; G.need = CFG.xpFirstLevel;
+  }
+
+  // CFG tuning + legacy level-up removal.
+  if (Math.abs(CFG.windowSizeMult - 0.85) > 1e-12 || Math.abs(CFG.windowLifeMult - 1.06) > 1e-12) {
+    problems.push('window-size-life-config');
+  }
+  const U = CFG.upgrades;
+  if (!U || Math.abs(U.minorTime[0] - 1) > 1e-12 || Math.abs(U.minorTime[1] - 1.5) > 1e-12 ||
+      Math.abs(U.majorTime[0] - 2.5) > 1e-12 || Math.abs(U.majorTime[1] - 4) > 1e-12 ||
+      Math.abs(U.lifeFactor - 0.75) > 1e-12 || Math.abs(U.firstDelay - 6.4) > 1e-12 ||
+      Math.abs(U.cooldownStart - 12.8) > 1e-12 || Math.abs(U.cooldownEnd - 7.2) > 1e-12 ||
+      U.capStart !== 1 || U.capEnd !== 3 || U.capLevel !== 6) {
+    problems.push('upgrade-window-tuning');
+  }
+  if (Math.abs(CFG.attackSizeStep - 0.5) > 1e-12 ||
+      Math.abs(CFG.slowBase - 0.6) > 1e-12 || Math.abs(CFG.slowPerStack - 0.3) > 1e-12 ||
+      Math.abs(CFG.slowMax - 0.9) > 1e-12 || Math.abs(CFG.dashDmg - 2) > 1e-12 ||
+      Math.abs(CFG.dashKbSpeed - 36) > 1e-12 || Math.abs(CFG.regenHeal - 2) > 1e-12 ||
+      Math.abs(CFG.shifters.speedrunnerAbilityCdStep - 0.3) > 1e-12 ||
+      Math.abs(CFG.shifters.necroLifeStep - 0.6) > 1e-12 ||
+      Math.abs(CFG.shifters.necroAllyHpStep - 0.5) > 1e-12 ||
+      Math.abs(CFG.shifters.necroAllyHasteStep - 0.3) > 1e-12 ||
+      Math.abs(CFG.shifters.commanderCountStep - 2) > 1e-12 ||
+      Math.abs(U.homingTurnStep - 1.0) > 1e-12 ||
+      Math.abs(U.splashRadiusUnits - 1.4) > 1e-12 ||
+      Math.abs(U.splashRadiusStep - 0.5) > 1e-12 ||
+      Math.abs(U.splashDmgFrac - 1.0) > 1e-12 ||
+      Math.abs(U.splashDmgStep - 0.2) > 1e-12 ||
+      Math.abs(U.splashDmgMax - 1.6) > 1e-12) {
+    problems.push('doubled-upgrade-tuning');
+  }
+  if ('UPGRADES' in WH.xp || 'choose' in WH.xp || 'picks' in G || 'options' in G ||
+      /id="lv"/.test(html) || /class="levelup"/.test(html) || /\.levelup\b/.test(html)) {
+    problems.push('levelup-removed');
+  }
+
+  // Level-based difficulty ramp (not elapsed time).
+  fresh('vanilla');
+  G.lvl = 1; G.xp = 0; G.need = 3;
+  if (Math.abs(WH.difficulty.ramp()) > 1e-12) problems.push('ramp-start');
+  G.t = 999;
+  G.xp = 0.5;
+  if (Math.abs(WH.difficulty.ramp() - (0.5 / 3) / CFG.levelRamp) > 1e-12) problems.push('ramp-xp-fraction');
+  G.lvl = 2; G.xp = 0; G.need = 5;
+  if (Math.abs(WH.difficulty.ramp() - 1 / CFG.levelRamp) > 1e-12) problems.push('ramp-level');
+  G.lvl = CFG.levelRamp + 1; G.xp = 0;
+  if (WH.difficulty.ramp() !== 1) problems.push('ramp-cap');
+  // Passive addXp levels without any mode/overlay.
+  fresh('vanilla');
+  const modeBefore = G.mode;
+  WH.xp.addXp(CFG.xpFirstLevel / 1.1);
+  if (G.lvl !== 2 || G.mode !== modeBefore) problems.push('passive-levelup');
+  if (Math.abs(WH.xp.dropFor('crawler') - 0.9) > 1e-9) problems.push('xp-drop');
+
+  // Catalog: expected tiers, universal vs Shifter-exclusive, stack-growth time.
+  const cat = WH.upgrades.CATALOG;
+  const ids = {};
+  for (const d of cat) ids[d.id] = d;
+  for (const id of ['fire', 'dmg', 'cd', 'speed', 'dash', 'life', 'slow']) {
+    if (!ids[id] || ids[id].tier !== 'minor') problems.push('minor-catalog-' + id);
+  }
+  for (const id of ['hp', 'atkSize', 'dashAtk', 'regen', 'multiShot', 'homing', 'splash']) {
+    if (!ids[id] || ids[id].tier !== 'major') problems.push('major-catalog-' + id);
+  }
+  if (!ids.multiShot || !ids.homing || !ids.splash || !ids.multiShot.shotOnly || !ids.homing.shotOnly || !ids.splash.shotOnly) {
+    problems.push('shot-upgrade-catalog');
+  }
+  for (const id of ['momentum', 'allyHp', 'allyHaste', 'necroLife', 'allyCount', 'allyTier']) {
+    if (!ids[id] || !ids[id].only) problems.push('shifter-upgrade-catalog-' + id);
+  }
+  const fireDef = ids.fire, dmgDef = ids.dmg;
+  const baseT = 2.4;
+  if (Math.abs(WH.upgrades.windowTime(fireDef, baseT, 0) - baseT) > 1e-12 ||
+      Math.abs(WH.upgrades.windowTime(fireDef, baseT, 1) - baseT * U.stackTimeMult) > 1e-12 ||
+      Math.abs(WH.upgrades.windowTime(fireDef, baseT, 20) - baseT * U.stackTimeCap) > 1e-12) {
+    problems.push('upgrade-stack-duration');
+  }
+
+  // Offers respect level gates, max stacks, duplicates, and Knight pulse exclusion.
+  fresh('vanilla');
+  G.lvl = 1;
+  if (WH.upgrades.rollOffer(['fire', 'dmg', 'cd', 'speed', 'dash', 'life', 'slow', 'hp']) !== null) {
+    problems.push('offer-level-gate');
+  }
+  G.lvl = 10; G.U.n.fire = fireDef.maxStacks;
+  for (let i = 0; i < 80; i++) {
+    const offer = WH.upgrades.rollOffer();
+    if (!offer || offer.id === 'fire') { problems.push('offer-max-stack'); break; }
+  }
+  fresh('knight');
+  G.lvl = 10;
+  for (let i = 0; i < 120; i++) {
+    const offer = WH.upgrades.rollOffer();
+    if (!offer) { problems.push('offer-empty'); break; }
+    if (offer.id === 'multiShot' || offer.id === 'homing' || offer.id === 'splash') {
+      problems.push('offer-pulse-shot-only'); break;
+    }
+  }
+  const dup = WH.upgrades.rollOffer(['dmg', 'hp']);
+  if (dup && (dup.id === 'dmg' || dup.id === 'hp')) problems.push('offer-duplicate');
+  if (WH.upgrades.eligible(ids.momentum) || WH.upgrades.eligible(ids.allyHp)) {
+    problems.push('offer-exclusive-shifter');
+  }
+
+  // Spawn: separate cap, scaled size/lifetime, global +6% lifetime.
+  fresh('vanilla');
+  G.lvl = 1; G.xp = 0;
+  const savedR = sim.math.random;
+  sim.math.random = () => 0.5;
+  try {
+    const ok = WH.windows.spawnUpgradeWindow();
+    const w = G.wins[G.wins.length - 1];
+    if (!ok || !w || !w.upgrade || !w.upgradeOrigin || w.phase !== 'tele') problems.push('upgrade-window-spawn');
+    else {
+      const wantBase = w.upgrade.tier === 'major' ? 3.25 : 1.25;
+      if (Math.abs(w.upgrade.total - wantBase) > 1e-9 ||
+          Math.abs(w.upgrade.baseTime - wantBase) > 1e-9) problems.push('upgrade-download-time');
+      const gray = 6.5 * CFG.newLifeMult * CFG.windowLifeMult;
+      const wantLife = gray + w.upgrade.total * U.lifeFactor * CFG.windowLifeMult;
+      if (Math.abs(w.liveDur - wantLife) > 1e-9) problems.push('upgrade-lifetime');
+      if (Math.abs(w.w - 0.3 * G.W * CFG.windowSizeMult) > 1e-9 ||
+          Math.abs(w.h - 0.3 * G.H * CFG.windowSizeMult) > 1e-9) problems.push('upgrade-window-size');
+      if (Math.abs(w.teleDur - CFG.teleStart) > 1e-9) problems.push('upgrade-tele');
+      if (WH.windows.upgradeTarget() !== 1 || WH.windows.upgradeCount() !== 1) problems.push('upgrade-target-start');
+      if (WH.windows.spawnUpgradeWindow()) problems.push('upgrade-cap-start');
+    }
+  } finally { sim.math.random = savedR; }
+
+  // Normal window size/lifetime also uses both global multipliers.
+  fresh('vanilla');
+  sim.math.random = () => 0.5;
+  try {
+    const ok = WH.windows.spawnWindow();
+    const nw = G.wins[G.wins.length - 1];
+    const gray = 6.5 * CFG.newLifeMult * CFG.windowLifeMult;
+    if (!ok || !nw) problems.push('normal-window-spawn');
+    else {
+      if (Math.abs(nw.w - 0.3 * G.W * CFG.windowSizeMult) > 1e-9 ||
+          Math.abs(nw.h - 0.3 * G.H * CFG.windowSizeMult) > 1e-9) problems.push('normal-window-size');
+      if (Math.abs(nw.liveDur - gray) > 1e-9) problems.push('normal-window-lifetime');
+    }
+  } finally { sim.math.random = savedR; }
+
+  // Upgrade cadence/target scale with level progress and stay separate from the
+  // normal-window cap; ability window lifetime gets the global +6%.
+  fresh('vanilla');
+  const coolLow = WH.windows.upgradeCooldown();
+  if (WH.windows.upgradeTarget() !== 1) problems.push('upgrade-target-l1');
+  G.lvl = 5;
+  if (WH.windows.upgradeTarget() !== 2) problems.push('upgrade-target-l5');
+  G.lvl = 6;
+  if (WH.windows.upgradeTarget() !== 3) problems.push('upgrade-target-l6');
+  G.lvl = CFG.levelRamp + 1;
+  if (WH.windows.upgradeTarget() !== U.capEnd || !(WH.windows.upgradeCooldown() < coolLow)) {
+    problems.push('upgrade-rarity-cadence-ramp');
+  }
+  // Spawn up to the separate upgrade cap, then verify normal windows still fill to target.
+  for (let i = 0; i < 60 && WH.windows.upgradeCount() < U.capEnd; i++) WH.windows.spawnUpgradeWindow();
+  if (WH.windows.upgradeCount() !== U.capEnd || WH.windows.spawnUpgradeWindow()) problems.push('upgrade-cap-ramp');
+  const normalTarget = WH.difficulty.target();
+  for (let i = 0; i < 80; i++) WH.windows.spawnWindow();
+  let normalN = 0, upgradeN = 0;
+  for (const w of G.wins) {
+    if (w.upgradeOrigin) upgradeN++;
+    else if (!w.redOrigin && !w.abilityWindow && !w.upgrade) normalN++;
+  }
+  if (normalN < normalTarget - 1 || upgradeN !== U.capEnd) problems.push('separate-window-caps');
+  fresh('speedrunner');
+  G.abilityT = 0;
+  sim.math.random = () => 0.5;
+  try {
+    WH.windows.updateAbility(1 / 60);
+    const aw = G.wins.find(w => w.abilityWindow);
+    if (!aw || Math.abs(aw.liveDur - CFG.abilityWindowLife * CFG.windowLifeMult) > 1e-9) problems.push('ability-window-lifetime');
+  } finally { sim.math.random = savedR; }
+
+  // Download progress: accumulates while overlapping, pauses off-window,
+  // completes once, and the consumed window remains as a gray extra window.
+  fresh('vanilla');
+  const def = WH.upgrades.get('dmg');
+  const w = WH.windows.make(100, 100, 200, 200, 'live', 0, 30, false, null);
+  w.upgradeOrigin = true;
+  w.upgrade = { id: 'dmg', def, tier: 'minor', baseTime: 2, total: 2, progress: 0, started: false, active: false };
+  G.wins.push(w);
+  G.U.dmg = 1; G.U.n = {};
+  G.P.x = 150; G.P.y = 150;
+  WH.upgrades.update(1);
+  if (!w.upgrade || Math.abs(w.upgrade.progress - 1) > 1e-9 || !w.upgrade.active || !w.upgrade.started) {
+    problems.push('download-progress');
+  }
+  G.P.x = 600; G.P.y = 500;
+  WH.upgrades.update(1);
+  if (!w.upgrade || Math.abs(w.upgrade.progress - 1) > 1e-9 || w.upgrade.active) problems.push('download-pause');
+  G.P.x = 150; G.P.y = 150;
+  WH.upgrades.update(1);
+  if (w.upgrade || !w.used || !w.upgradeOrigin || G.U.dmg !== 3 || G.U.n.dmg !== 1) problems.push('download-complete');
+  const toast = G.fx.find(p => p.k === 'text');
+  if (!toast || toast.text !== '+2 damage' || toast.c !== WH.COL.upgLoad) problems.push('upgrade-toast');
+  WH.upgrades.update(1);
+  if (G.U.n.dmg !== 1 || G.U.dmg !== 3) problems.push('download-once');
+  // Upgrade-window lifetime freezes while actively downloading, even past its
+  // liveDur, and resumes decaying once the player leaves.
+  fresh('vanilla');
+  G.lvl = 10;
+  const dlWin = WH.windows.make(100, 100, 200, 200, 'live', 0, 1, false, null);
+  dlWin.upgradeOrigin = true;
+  dlWin.upgrade = { id: 'dmg', def, tier: 'minor', baseTime: 30, total: 30, progress: 0, started: false, active: false };
+  const dlKeep1 = WH.windows.make(400, 100, 80, 80, 'live', 0, 100, false, null);
+  const dlKeep2 = WH.windows.make(400, 300, 80, 80, 'live', 0, 100, false, null);
+  G.wins.push(dlWin, dlKeep1, dlKeep2);
+  G.lastBlink = -1000;
+  G.P.x = 150; G.P.y = 150;
+  for (let i = 0; i < 20; i++) { WH.windows.update(0.1); WH.upgrades.update(0.1); }
+  if (dlWin.phase !== 'live' || Math.abs(dlWin.lifeAge) > 1e-9 || !dlWin.upgrade ||
+      Math.abs(dlWin.upgrade.progress - 2) > 1e-9 || !dlWin.upgrade.active) {
+    problems.push('download-lifetime-pause');
+  }
+  G.P.x = 600; G.P.y = 500;
+  let dlLeftLive = false;
+  for (let i = 0; i < 20 && !dlLeftLive; i++) {
+    WH.windows.update(0.1); WH.upgrades.update(0.1);
+    dlLeftLive = dlWin.phase !== 'live';
+  }
+  if (!dlLeftLive || !(dlWin.lifeAge >= 1 - 1e-9) || Math.abs(dlWin.upgrade.progress - 2) > 1e-9) {
+    problems.push('download-lifetime-resume');
+  }
+  // Doubled upgrade strength and stat-change summaries.
+  fresh('vanilla');
+  G.lvl = 10;
+  const hpBefore = G.P.maxHp, hpMsg = WH.upgrades.get('hp').apply();
+  if (G.P.maxHp !== hpBefore + 4 || hpMsg !== '+4 max HP') problems.push('upgrade-hp-doubled');
+  G.P.hp = 1;
+  const regenMsg = WH.upgrades.get('regen').apply();
+  if (regenMsg !== '+2hp/8s' || Math.abs(WH.player.regenInterval() - 8) > 1e-12) problems.push('upgrade-regen-doubled');
+  G.P.fire = 999; G.P.hp = 1; G.P.regenT = 0.01;
+  WH.player.update(0.02);
+  if (G.P.hp !== 3) problems.push('regen-heals-2');
+  const speedMsg = WH.upgrades.get('speed').apply();
+  if (Math.abs(G.U.speed - 1.24) > 1e-12 || speedMsg !== '+2.6 speed') problems.push('upgrade-speed-doubled');
+  const multiMsg = WH.upgrades.get('multiShot').apply();
+  if (G.U.multiShot !== 2 || multiMsg !== '+2 projectiles') problems.push('upgrade-multishot-doubled');
+  const slowMsg = WH.upgrades.get('slow').apply();
+  if (slowMsg !== '-60% enemy speed') problems.push('upgrade-slow-doubled');
+  // Other doubled minor/major upgrades report concrete stat changes.
+  fresh('vanilla');
+  if (WH.upgrades.get('fire').apply() !== '+40% attack speed' || Math.abs(G.U.fire - 1.4) > 1e-12) {
+    problems.push('upgrade-fire-doubled');
+  }
+  if (WH.upgrades.get('cd').apply() !== '-30% dash recharge' || Math.abs(G.U.cd - 0.7) > 1e-12) {
+    problems.push('upgrade-cd-doubled');
+  }
+  if (WH.upgrades.get('dash').apply() !== '+30% dash distance' || Math.abs(G.U.dash - 1.3) > 1e-12) {
+    problems.push('upgrade-dash-doubled');
+  }
+  const lifeWin = WH.windows.make(0, 0, 10, 10, 'live', 0, 10, false, null);
+  const lifeBefore = lifeWin.liveDur;
+  G.wins.push(lifeWin);
+  if (WH.upgrades.get('life').apply() !== '+50% window life' ||
+      Math.abs(G.U.life - 1.5) > 1e-12 ||
+      Math.abs(lifeWin.liveDur / lifeBefore - 1.5) > 1e-12) problems.push('upgrade-life-doubled');
+  if (WH.upgrades.get('atkSize').apply() !== '+50% attack size' ||
+      Math.abs(WH.player.attackSizeMult() - 1.5) > 1e-12) problems.push('upgrade-atksize-doubled');
+  if (WH.upgrades.get('dashAtk').apply() !== '+2 dash damage & knockback' ||
+      G.U.dashAtk !== 1) problems.push('upgrade-dashatk-doubled');
+  if (WH.upgrades.get('homing').apply() !== '+1 rad/s homing' ||
+      G.U.homing !== 1) problems.push('upgrade-homing-doubled');
+  if (WH.upgrades.get('splash').apply() !== 'Splash 1.4u, 100% dmg' ||
+      G.U.splash !== 1) problems.push('upgrade-splash-doubled');
+  fresh('speedrunner');
+  if (WH.upgrades.get('momentum').apply() !== '-30% Extra Dash cooldown' ||
+      G.U.momentum !== 1) problems.push('upgrade-momentum-doubled');
+  fresh('necromancer');
+  if (WH.upgrades.get('necroLife').apply() !== '+0.6s ally lifetime' ||
+      Math.abs(WH.shifters.allyLife() - (CFG.shifters.necroLife + 0.6)) > 1e-12) {
+    problems.push('upgrade-necrolife-doubled');
+  }
+  if (WH.upgrades.get('allyHp').apply() !== '+50% ally health' ||
+      Math.abs(WH.shifters.allyHpMult() - 1.5) > 1e-12) problems.push('upgrade-allyhp-doubled');
+  if (WH.upgrades.get('allyHaste').apply() !== '+30% ally speed & dmg' ||
+      Math.abs(WH.shifters.allyHasteMult() - 1.3) > 1e-12) problems.push('upgrade-allyhaste-doubled');
+  fresh('commander');
+  if (WH.upgrades.get('allyCount').apply() !== '+2 reinforcements' ||
+      G.U.allyCount !== 1) problems.push('upgrade-allycount-doubled');
+  if (WH.upgrades.get('allyTier').apply() !== '+2 reinforcement tiers' ||
+      G.U.allyTier !== 2) problems.push('upgrade-allytier-doubled');
+  // Green floating stat text follows the player and renders above them.
+  G.fx.length = 0;
+  WH.fx.floatText('+2 damage', WH.COL.upgLoad);
+  G.P.x = 250; G.P.y = 180;
+  WH.fx.update(0.1);
+  const ft = G.fx.find(p => p.k === 'text');
+  if (!ft || ft.x !== 250 || ft.y !== 180) problems.push('float-text-follow');
+  sim.ctx.texts.length = 0;
+  WH.fx.draw();
+  if (!sim.ctx.texts.includes('+2 damage')) problems.push('float-text-draw');
+
+  // Download label appears only while active with remaining time; pausing keeps progress and bar.
+  fresh('vanilla');
+  const wl = WH.windows.make(100, 100, 220, 180, 'live', 0, 10, false, null);
+  wl.upgradeOrigin = true;
+  wl.upgrade = { id: 'dmg', def, tier: 'minor', baseTime: 2, total: 2, progress: 0.75, started: true, active: true };
+  sim.ctx.texts.length = 0;
+  WH.windows.draw(wl);
+  if (!sim.ctx.texts.some(t => /^downloading \(\d+\.\d+s\)$/.test(t)) || !(sim.ctx.lastArcR > 0)) problems.push('downloading-label');
+  wl.upgrade.active = false;
+  wl.age = 1;
+  sim.ctx.texts.length = 0;
+  WH.windows.draw(wl);
+  if (sim.ctx.texts.some(t => t.includes('downloading')) || !sim.ctx.texts.some(t => /s left$/.test(t)) ||
+      Math.abs(wl.upgrade.progress - 0.75) > 1e-12) problems.push('paused-loading-state');
+
+  // Expiry discards unfinished progress without applying the upgrade.
+  fresh('vanilla');
+  const we = WH.windows.make(100, 100, 200, 200, 'live', 0, 5, false, null);
+  we.upgradeOrigin = true;
+  we.upgrade = { id: 'dmg', def, tier: 'minor', baseTime: 5, total: 5, progress: 0, started: false, active: false };
+  G.wins.push(we);
+  G.P.x = 150; G.P.y = 150;
+  WH.upgrades.update(1);
+  we.phase = 'blink'; we.age = 0; we.blinkDur = 0.2;
+  WH.windows.update(0.3);
+  WH.upgrades.update(10);
+  if (G.wins.indexOf(we) >= 0 || G.U.n.dmg || G.U.dmg !== 1) problems.push('download-expiry');
+
+  // Draw layering: unfinished upgrade windows draw after all ordinary windows.
+  fresh('vanilla');
+  const wn = WH.windows.make(0, 0, 50, 50, 'live', 0, 30, false, null);
+  const wt = WH.windows.make(60, 0, 50, 50, 'tele', 1, 30, false, null);
+  const ut = WH.windows.make(120, 0, 50, 50, 'tele', 1, 30, false, null);
+  ut.upgradeOrigin = true;
+  ut.upgrade = { id: 'dmg', def, tier: 'minor', baseTime: 2, total: 2, progress: 0, started: false, active: false };
+  const ul = WH.windows.make(180, 0, 50, 50, 'live', 0, 30, false, null);
+  ul.upgradeOrigin = true;
+  ul.upgrade = { id: 'hp', def: WH.upgrades.get('hp'), tier: 'major', baseTime: 5, total: 5, progress: 0, started: false, active: false };
+  G.wins.push(wn, wt, ut, ul);
+  const seenOrder = [];
+  const origDrawWin = WH.windows.draw;
+  WH.windows.draw = win => { seenOrder.push(win); };
+  try { WH.game.draw(); } finally { WH.windows.draw = origDrawWin; }
+  const ix = o => seenOrder.indexOf(o);
+  if (ix(wn) < 0 || ix(wt) < 0 || ix(ul) < 0 || ix(ut) < 0 ||
+      !(ix(wn) < ix(wt) && ix(wt) < ix(ul) && ix(ul) < ix(ut))) problems.push('upgrade-top-layer');
+
+  // Universal shot upgrades: Multishot fans two projectiles ±half-step;
+  // Homing adds universal turn rate (Necromancer keeps its baseline);
+  // Splash damages nearby secondary red entities on impact.
+  fresh('vanilla');
+  WH.upgrades.get('multiShot').apply(); G.P.fire = 0; G.mouse.x = G.P.x + 100; G.mouse.y = G.P.y;
+  const savedR2 = sim.math.random;
+  sim.math.random = () => 0.5;
+  try { WH.player.update(1 / 60); } finally { sim.math.random = savedR2; }
+  if (G.U.multiShot !== 2 || G.blueShots.length !== 3) problems.push('multishot-count');
+  else {
+    const a0 = Math.atan2(G.blueShots[0].vy, G.blueShots[0].vx);
+    const a1 = Math.atan2(G.blueShots[1].vy, G.blueShots[1].vx);
+    const a2 = Math.atan2(G.blueShots[2].vy, G.blueShots[2].vx);
+    const expected = U.multishotSpreadDeg * Math.PI / 180;
+    if (Math.abs(Math.abs(a1 - a0) - expected) > 1e-6 ||
+        Math.abs(Math.abs(a2 - a1) - expected) > 1e-6) problems.push('multishot-spread');
+  }
+  fresh('vanilla');
+  if (WH.player.shotHomingTurn() !== 0) problems.push('homing-base');
+  G.U.homing = 2;
+  if (Math.abs(WH.player.shotHomingTurn() - 2 * U.homingTurnStep) > 1e-12) problems.push('homing-upgrade-turn');
+  fresh('necromancer');
+  G.U.homing = 1;
+  if (Math.abs(WH.player.shotHomingTurn() - (CFG.shifters.necroHomeTurn + U.homingTurnStep)) > 1e-12) {
+    problems.push('homing-necro-stack');
+  }
+
+  fresh('vanilla');
+  G.U.splash = 1; G.U.dmg = 1;
+  const sPrimary = WH.entity.makeEntity('crawler', 110, 100);
+  const sSecond = WH.entity.makeEntity('crawler', 124, 100);
+  sPrimary.hp = sPrimary.hpMax = 10; sSecond.hp = sSecond.hpMax = 10;
+  G.entities.push(sPrimary, sSecond);
+  WH.projectiles.spawnPlayerShot(100, 100, 1, 0, 0, {});
+  WH.projectiles.updateBlueShots(0.01);
+  const splashFrac = Math.min(U.splashDmgMax, U.splashDmgFrac);
+  if (!(sPrimary.hp < 10) || Math.abs((10 - sSecond.hp) - 1 * splashFrac) > 1e-9) problems.push('splash-rounds');
+
+  // Mystery windows: 25% of upgrade spawns, 3 unique eligible offers locked
+  // at spawn, completed by download, then a paused 3-card picker (keyboard or
+  // click) applies exactly one chosen upgrade.
+  if (Math.abs(U.mysteryChance - 0.25) > 1e-12 || U.mysteryChoices !== 3 ||
+      !Array.isArray(U.mysteryTime) || Math.abs(U.mysteryTime[0] - 1.5) > 1e-12 ||
+      Math.abs(U.mysteryTime[1] - 2.5) > 1e-12) {
+    problems.push('mystery-tuning');
+  }
+  fresh('knight');
+  G.lvl = 10;
+  for (let i = 0; i < 40; i++) {
+    const mOffer = WH.upgrades.rollMysteryOffer();
+    if (!mOffer || !mOffer.mystery || mOffer.id !== 'mystery' || !mOffer.def || mOffer.def.icon !== 'mystery' ||
+        !Array.isArray(mOffer.choices) || mOffer.choices.length !== 3) {
+      problems.push('mystery-offer-shape'); break;
+    }
+    const seenIds = {};
+    for (const c of mOffer.choices) {
+      if (seenIds[c.id]) { problems.push('mystery-offer-duplicate'); break; }
+      seenIds[c.id] = true;
+      if (!WH.upgrades.eligible(c.def)) problems.push('mystery-offer-ineligible');
+      if (c.id === 'multiShot' || c.id === 'homing' || c.id === 'splash') problems.push('mystery-offer-pulse-shot-only');
+    }
+    if (mOffer.baseTime < 1.5 - 1e-12 || mOffer.baseTime > 2.5 + 1e-12 ||
+        mOffer.total < mOffer.baseTime - 1e-12 || mOffer.total > mOffer.baseTime * U.stackTimeCap + 1e-12) {
+      problems.push('mystery-offer-time'); break;
+    }
+  }
+  fresh('vanilla');
+  G.lvl = 10;
+  const mOfferEx = WH.upgrades.rollMysteryOffer(['dmg', 'hp']);
+  if (!mOfferEx || mOfferEx.choices.some(c => c.id === 'dmg' || c.id === 'hp')) problems.push('mystery-offer-exclude');
+
+  // Only one eligible upgrade remains at level 1 -> fallback to a normal window.
+  fresh('vanilla');
+  G.lvl = 1;
+  for (const id of ['fire', 'dmg', 'cd', 'speed', 'dash']) G.U.n[id] = WH.upgrades.get(id).maxStacks;
+  const mysterySavedR = sim.math.random;
+  try {
+    let chanceRoll = true;
+    sim.math.random = () => { if (chanceRoll) { chanceRoll = false; return 0.1; } return 0.5; };
+    const fallOk = WH.windows.spawnUpgradeWindow();
+    const fallWin = G.wins[G.wins.length - 1];
+    if (!fallOk || !fallWin || !fallWin.upgrade || fallWin.upgrade.mystery || fallWin.upgrade.id !== 'life') {
+      problems.push('mystery-fallback');
+    }
+  } finally { sim.math.random = mysterySavedR; }
+
+  // Spawn a mystery on the 25% roll, then a normal window must avoid all three offered ids.
+  fresh('vanilla');
+  G.lvl = CFG.levelRamp + 1;
+  try {
+    let mSeed = 0x51F15EED >>> 0, mChance = null;
+    sim.math.random = () => {
+      if (mChance !== null) { const v = mChance; mChance = null; return v; }
+      mSeed = (mSeed * 1664525 + 1013904223) >>> 0;
+      return mSeed / 4294967296;
+    };
+    mChance = 0.1;                                             // force the mystery window roll
+    const myOk = WH.windows.spawnUpgradeWindow();
+    const myWin = G.wins[G.wins.length - 1];
+    if (!myOk || !myWin || !myWin.upgrade || !myWin.upgrade.mystery || myWin.upgrade.choices.length !== 3 ||
+        !myWin.upgradeOrigin || myWin.phase !== 'tele') {
+      problems.push('mystery-spawn');
+    } else {
+      if (myWin.upgrade.baseTime < 1.5 - 1e-12 || myWin.upgrade.baseTime > 2.5 + 1e-12 ||
+          Math.abs(myWin.upgrade.total - myWin.upgrade.baseTime) > 1e-9) {
+        problems.push('mystery-window-time');
+      }
+      const grayPart = myWin.liveDur - myWin.upgrade.total * U.lifeFactor * CFG.windowLifeMult;
+      const grayLo = CFG.liveEnd[0] * CFG.newLifeMult * CFG.windowLifeMult;
+      const grayHi = CFG.liveEnd[1] * CFG.newLifeMult * CFG.windowLifeMult;
+      if (grayPart < grayLo - 1e-9 || grayPart > grayHi + 1e-9) {
+        problems.push('mystery-window-lifetime');
+      }
+      mChance = 0.5;                                           // next roll is a regular offer
+      const regOk = WH.windows.spawnUpgradeWindow();
+      const regWin = G.wins[G.wins.length - 1];
+      if (!regOk || !regWin || !regWin.upgrade || regWin.upgrade.mystery) {
+        problems.push('mystery-next-regular');
+      } else {
+        const offeredIds = myWin.upgrade.choices.map(c => c.id);
+        if (offeredIds.indexOf(regWin.upgrade.id) >= 0) problems.push('mystery-active-offer-exclusion');
+      }
+      if (WH.windows.upgradeCount() !== G.wins.filter(q => q.upgrade && q.phase !== 'dead').length) {
+        problems.push('mystery-counts-toward-cap');
+      }
+      // TAG / title and content draw as MYSTERY with its canvas icon glyph.
+      myWin.phase = 'live'; myWin.age = 0.2;
+      sim.ctx.texts.length = 0;
+      WH.windows.draw(myWin);
+      if (!sim.ctx.texts.includes('MYSTERY') || !sim.ctx.texts.includes('Mystery upgrade')) problems.push('mystery-title-draw');
+    }
+  } finally { sim.math.random = mysterySavedR; }
+
+  // Download completion opens the paused 3-card picker; only then does a
+  // choice apply once, consume the window, and close the overlay.
+  fresh('vanilla');
+  G.lvl = 10;
+  const pickOffer = WH.upgrades.rollMysteryOffer();
+  const pickWin = WH.windows.make(100, 100, 200, 200, 'live', 0, 30, false, null);
+  pickWin.upgradeOrigin = true;
+  pickWin.upgrade = pickOffer;
+  G.wins.push(pickWin);
+  G.P.x = 150; G.P.y = 150; G.fx.length = 0;
+  const pickTotal = pickOffer.total;
+  WH.upgrades.update(pickTotal - 0.5);
+  if (WH.upgrades.isPicking() || !pickWin.upgrade || pickWin.upgrade.progress < pickTotal - 0.6 ||
+      pickWin.upgrade.progress > pickTotal - 0.4) {
+    problems.push('mystery-picker-early');
+  }
+  WH.upgrades.update(1);
+  if (!WH.upgrades.isPicking() || !G.mystery || G.mystery.win !== pickWin || G.mystery.choices.length !== 3 ||
+      !pickWin.upgrade || pickWin.upgrade.progress !== pickTotal || pickWin.used || pickWin.upgrade.active ||
+      WH.dom.mystery.hidden || (WH.dom.mysteryCards.innerHTML.match(/mystery-card/g) || []).length !== 3) {
+    problems.push('mystery-picker-open');
+  }
+  if (Object.keys(G.U.n).some(k => G.U.n[k] > 0)) problems.push('mystery-applies-before-choice');
+  // Gameplay is paused while the picker is open: frame loop does not advance G.t.
+  G.mode = 'play';
+  const pickT0 = G.t;
+  sim.advance(1000 / 60);
+  sim.frame();
+  if (G.t !== pickT0 || !WH.upgrades.isPicking()) problems.push('mystery-pauses-gameplay');
+  // Keyboard 2 chooses the middle card.
+  const keyChoice = G.mystery.choices[1];
+  sim.keyDown('Digit2'); sim.keyUp('Digit2');
+  if (WH.upgrades.isPicking() || G.mystery || !WH.dom.mystery.hidden || pickWin.upgrade || !pickWin.used ||
+      !pickWin.upgradeOrigin || G.U.n[keyChoice.id] !== 1) {
+    problems.push('mystery-keyboard-choice');
+  }
+  if (!G.fx.some(p => p.k === 'text' && p.c === WH.COL.upgLoad)) problems.push('mystery-choice-toast');
+  const chosenStacksAfter = G.U.n[keyChoice.id];
+  sim.keyDown('Digit3'); sim.keyUp('Digit3');
+  if (G.U.n[keyChoice.id] !== chosenStacksAfter ||
+      Object.keys(G.U.n).reduce((a, k) => a + G.U.n[k], 0) !== 1) {
+    problems.push('mystery-choice-once');
+  }
+
+  // Clicking the third card also works, and R closes the picker on reset.
+  fresh('vanilla');
+  G.lvl = 10;
+  const clickOffer = WH.upgrades.rollMysteryOffer();
+  const clickWin = WH.windows.make(100, 100, 200, 200, 'live', 0, 30, false, null);
+  clickWin.upgradeOrigin = true;
+  clickWin.upgrade = clickOffer;
+  G.wins.push(clickWin);
+  G.P.x = 150; G.P.y = 150;
+  WH.upgrades.update(clickOffer.total + 0.1);
+  if (!WH.upgrades.isPicking()) problems.push('mystery-picker-open-click');
+  else {
+    const clickChoice = G.mystery.choices[2];
+    const clickListener = WH.dom.mysteryCards.listeners.click && WH.dom.mysteryCards.listeners.click[0];
+    if (!clickListener) problems.push('mystery-click-listener');
+    else clickListener({ target: { closest: sel => sel === '.mystery-card' ? { dataset: { index: '2' } } : null } });
+    if (WH.upgrades.isPicking() || G.mystery || !WH.dom.mystery.hidden || G.U.n[clickChoice.id] !== 1 || clickWin.upgrade) {
+      problems.push('mystery-click-choice');
+    }
+  }
+  fresh('vanilla');
+  G.lvl = 10;
+  const rOffer = WH.upgrades.rollMysteryOffer();
+  const rWin = WH.windows.make(100, 100, 200, 200, 'live', 0, 30, false, null);
+  rWin.upgradeOrigin = true;
+  rWin.upgrade = rOffer;
+  G.wins.push(rWin);
+  G.P.x = 150; G.P.y = 150;
+  WH.upgrades.update(rOffer.total + 0.1);
+  if (!WH.upgrades.isPicking()) problems.push('mystery-picker-open-r');
+  sim.keyDown('KeyR'); sim.keyUp('KeyR');
+  if (G.mode !== 'select' || G.mystery || WH.upgrades.isPicking() || !WH.dom.mystery.hidden || WH.dom.mysteryCards.innerHTML !== '') {
+    problems.push('mystery-R-closes-picker');
+  }
+
+  // An unfinished mystery window expiring never opens the picker or applies anything.
+  fresh('vanilla');
+  G.lvl = 10;
+  const expOffer = WH.upgrades.rollMysteryOffer();
+  const expWin = WH.windows.make(100, 100, 200, 200, 'live', 0, 5, false, null);
+  expWin.upgradeOrigin = true;
+  expWin.upgrade = expOffer;
+  G.wins.push(expWin);
+  G.P.x = 150; G.P.y = 150;
+  WH.upgrades.update(1);
+  expWin.phase = 'blink'; expWin.age = 0; expWin.blinkDur = 0.2;
+  WH.windows.update(0.3);
+  WH.upgrades.update(10);
+  if (G.wins.indexOf(expWin) >= 0 || WH.upgrades.isPicking() || !WH.dom.mystery.hidden ||
+      Object.keys(G.U.n).some(k => G.U.n[k] > 0)) {
+    problems.push('mystery-expiry-discard');
+  }
+
+  if (problems.length) {
+    console.error('sim.js: deterministic upgrade-window check failed: ' + problems.join(', '));
+    process.exit(1);
+  }
+  console.log('  upgrade windows / progression / shot upgrades check: OK');
+  WH.game.select('vanilla'); G.mode = 'play';
 }

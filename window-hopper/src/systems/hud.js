@@ -49,7 +49,7 @@
   }
 
   function setHint() {
-    dom.hint.hidden = G.mode === 'levelup' || G.mode === 'select';
+    dom.hint.hidden = G.mode === 'select';
     if (G.mode === 'ready') {
       dom.hint.className = 'hint ready';
       dom.hint.textContent = WH.shifters.current().name + ' selected - click or press any key to start (R to change Shifter)';

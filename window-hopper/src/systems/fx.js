@@ -1,9 +1,11 @@
 /* fx.js — owns particles, radial flashes, square beam-impact sparks and light
- * bursts, afterimage spacing (emitGhosts), screen-shake decay and the drawing
- * of ghosts/particles/flashes.
- * Reads: WH.G { fx, ghosts, shake, t }, WH.CFG, WH.util, WH.COL, WH.dom.ctx.
+ * bursts, afterimage spacing (emitGhosts), screen-shake decay, rising green
+ * upgrade stat-change text above the player (floatText) and the drawing of
+ * ghosts/particles/flashes/text.
+ * Reads: WH.G { fx, ghosts, shake, t, P }, WH.CFG, WH.util, WH.COL, WH.dom.ctx.
  * Exposes: WH.fx { explode, spill, flash, ring, plusBurst, bulletExpire, beamSpark,
- *          beamGlow, beamImpact, emitGhosts, setShake, update, drawGhosts, draw }.
+ *          beamGlow, beamImpact, floatText, emitGhosts, setShake, update,
+ *          drawGhosts, draw }.
  * spill emits solid non-glowing entity-colour hit particles (60% larger, shrinking to 50% while fading out over their lifetime); plusBurst draws one fully solid non-glowing plus particle with a white center
  * and colored outline in the healed entity's color, sized 0.26-0.65 Units;
  * bulletExpire emits four larger, 25%-further-separated, non-glowing fading
@@ -85,6 +87,16 @@
     }
   }
 
+  // Rising green stat-change notification anchored above the player.
+  function floatText(text, color) {
+    const l = 2.2;
+    const stack = G.fx.reduce((n, p) => n + (p.k === 'text' && p.l > 0 ? 1 : 0), 0);
+    G.fx.push({
+      k: 'text', x: G.P ? G.P.x : 0, y: G.P ? G.P.y : 0,
+      text: String(text || ''), c: color || COL.upgLoad, l, l0: l, stack
+    });
+  }
+
   // One square spark thrown out from a beam contact point toward the beam
   // direction; used for the initial impact and the sustained beam hit.
   function beamSpark(x, y, dx, dy, color) {
@@ -126,7 +138,9 @@
     G.shake = Math.max(0, G.shake - dt);
     for (const p of G.fx) {
       p.l -= dt;
-      if (p.k === 'dot' || p.k === 'plus' || p.k === 'sq' || p.k === 'mini' || p.k === 'spill') {
+      if (p.k === 'text') {
+        if (G.P) { p.x = G.P.x; p.y = G.P.y; }
+      } else if (p.k === 'dot' || p.k === 'plus' || p.k === 'sq' || p.k === 'mini' || p.k === 'spill') {
         p.x += p.vx * dt; p.y += p.vy * dt;
         const f = Math.max(0, 1 - p.drag * dt); p.vx *= f; p.vy *= f;
       }
@@ -171,6 +185,22 @@
         ctx.globalAlpha = k;
         ctx.fillStyle = p.c || COL.red;
         ctx.beginPath(); ctx.arc(p.x, p.y, p.s * (0.4 + 0.6 * k), 0, TAU); ctx.fill();
+      } else if (p.k === 'text') {
+        const pr = (WH.player && WH.player.radius ? WH.player.radius() : S * CFG.playerR);
+        const rise = (1 - k) * S * 1.4;
+        const fs = Math.max(10, Math.min(17, S * 0.72));
+        const ty = p.y - pr - S * 0.9 - rise - (p.stack || 0) * fs * 1.18;
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';          // crisp readable green text
+        ctx.globalAlpha = Math.min(1, k * 2.5);
+        ctx.font = '700 ' + fs + 'px "Space Grotesk", system-ui, sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ctx.lineWidth = Math.max(2, fs * 0.2);
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)';
+        ctx.strokeText(p.text, p.x, ty);
+        ctx.fillStyle = p.c || COL.upgLoad;
+        ctx.fillText(p.text, p.x, ty);
+        ctx.restore();
       } else if (p.k === 'plus') {
         const sz = p.s, arm = sz * 0.32, h = sz / 2, t = arm / 2;
         ctx.save();
@@ -257,5 +287,5 @@
     ctx.globalAlpha = 1;
   }
 
-  WH.fx = { explode, spill, flash, ring, plusBurst, bulletExpire, beamSpark, beamGlow, beamImpact, emitGhosts, setShake, update, drawGhosts, draw };
+  WH.fx = { explode, spill, flash, ring, plusBurst, bulletExpire, beamSpark, beamGlow, beamImpact, floatText, emitGhosts, setShake, update, drawGhosts, draw };
 })();
